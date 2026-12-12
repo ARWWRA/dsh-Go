@@ -1,0 +1,69 @@
+name: Rail APK
+
+on:
+  workflow_dispatch:
+    inputs:
+      version:
+        description: Version name
+        required: false
+        default: 1.8.2-rail
+        type: string
+
+permissions:
+  contents: read
+
+jobs:
+  apk:
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24.22.1'
+
+      - uses: subosito/flutter-action@v2
+        with:
+          flutter-version: '3.47.7'
+          channel: stable
+
+      - name: Cache runtime downloads
+        uses: actions/cache@v4
+        with:
+          path: runtime/.cache
+          key: runtime-dl-v1-${{ hashFiles('runtime/build-runtime.sh', 'runtime/locks/**') }}
+
+      - name: Build the arm64 runtime
+        run: bash runtime/build-runtime.sh arm64-v8a
+
+      - name: Signing key
+        run: |
+          set -euo pipefail
+          keytool -genkeypair -v -keystore "$RUNNER_TEMP/rail.jks" -alias rail \
+            -keyalg RSA -keysize 2048 -validity 10000 \
+            -storepass railpass123 -keypass railpass123 \
+            -dname "CN=DSH Rail,O=Rail,C=CN"
+          cat > app/android/key.properties <<EOF
+          storeFile=$RUNNER_TEMP/rail.jks
+          storePassword=railpass123
+          keyAlias=rail
+          keyPassword=railpass123
+          EOF
+
+      - name: Build the APK
+        env:
+          VERSION_NAME: ${{ inputs.version }}
+        run: tooling/build-apk.sh --no-companion --no-star --build-name "$VERSION_NAME"
+
+      - name: Keep the APK as a run artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: rail-apk
+          path: app/build/app/outputs/flutter-apk/*.apk
+          if-no-files-found: error
