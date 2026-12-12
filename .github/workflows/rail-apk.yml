@@ -69,7 +69,21 @@ jobs:
       - name: Build the APK
         env:
           VERSION_NAME: ${{ inputs.version }}
-        run: tooling/build-apk.sh --no-companion --no-star --build-name "$VERSION_NAME"
+          GRADLE_OPTS: -Dorg.gradle.jvmargs=-Xmx3072m -Dorg.gradle.daemon=false
+        run: |
+          set -euo pipefail
+          # Maven Central/Gradle Portal rate-limit shared GitHub runner IPs (HTTP 429).
+          # Retry with backoff; Gradle reuses whatever it already downloaded.
+          for attempt in 1 2 3; do
+            echo "=== build attempt $attempt ==="
+            if tooling/build-apk.sh --no-companion --no-star --build-name "$VERSION_NAME"; then
+              exit 0
+            fi
+            echo "attempt $attempt failed; waiting before retry"
+            sleep $((attempt * 60))
+          done
+          echo "all attempts failed"
+          exit 1
 
       - name: Extract the Dart snapshot
         run: |
