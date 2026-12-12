@@ -110,6 +110,7 @@ import 'composer_toast.dart';
 import 'dock/chat_dock.dart';
 import 'dock/dock_stack.dart';
 import 'empty_state.dart';
+import 'history_rail.dart';
 import 'new_chat_options.dart';
 import 'media/generate_mode.dart';
 import 'media/generate_sheet.dart';
@@ -2240,6 +2241,10 @@ class _ChatScreenState extends ConsumerState<ChatScreen> with WidgetsBindingObse
                       ),
                     ),
                   ),
+                  LayoutId(
+                    id: _Slot.historyRail,
+                    child: sessionId == null || idleBlank ? const SizedBox.shrink() : HistoryRail(sessionId: sessionId),
+                  ),
                   // Progressive blur aligned 1:1 with the bottom veil's dynamic feather
                   // band (+6dp tucked behind the solid composer veil), positioned
                   // synchronously by [_ChatLayout] so dynamic composer growth never
@@ -2986,7 +2991,7 @@ class _HeaderAside extends StatelessWidget {
   }
 }
 
-enum _Slot { body, pluginOverlay, veilBlur, veil, header, palette, composer }
+enum _Slot { body, pluginOverlay, historyRail, veilBlur, veil, header, palette, composer }
 
 /// 整页布局:先排输入条区域,挂在它上沿的东西(列表的下沿、底色遮罩、
 /// 斜杠面板)在同一次布局里跟上。
@@ -3040,6 +3045,8 @@ class _ChatLayout extends MultiChildLayoutDelegate {
     // Web content cannot paint or receive touches on native navigation/input.
     layoutChild(_Slot.pluginOverlay, BoxConstraints.tight(Size(width, math.max(0, top - header.height))));
     positionChild(_Slot.pluginOverlay, Offset(0, header.height));
+    layoutChild(_Slot.historyRail, BoxConstraints.tight(Size(width, math.max(0, top - header.height))));
+    positionChild(_Slot.historyRail, Offset(0, header.height));
 
     final paletteWidth = math.max(0.0, width - 2 * _side);
     final palette = layoutChild(_Slot.palette, BoxConstraints(minWidth: paletteWidth, maxWidth: paletteWidth));
