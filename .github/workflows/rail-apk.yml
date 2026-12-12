@@ -71,9 +71,25 @@ jobs:
           VERSION_NAME: ${{ inputs.version }}
         run: tooling/build-apk.sh --no-companion --no-star --build-name "$VERSION_NAME"
 
+      - name: Extract the Dart snapshot
+        run: |
+          set -euo pipefail
+          apk=$(ls app/build/app/outputs/flutter-apk/*.apk | head -1)
+          mkdir -p out
+          unzip -o -j "$apk" lib/arm64-v8a/libapp.so -d out
+          xz -9 -T0 -k out/libapp.so
+          ls -la out
+
       - name: Keep the APK as a run artifact
         uses: actions/upload-artifact@v4
         with:
           name: rail-apk
           path: app/build/app/outputs/flutter-apk/*.apk
+          if-no-files-found: error
+
+      - name: Keep the snapshot as a run artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: libapp
+          path: out/libapp.so.xz
           if-no-files-found: error
