@@ -46,8 +46,11 @@ jobs:
         run: |
           set -euo pipefail
           sdkmanager="$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager"
-          yes | "$sdkmanager" --install "ndk;28.2.13676358" > /dev/null
-          echo "ANDROID_NDK_HOME=$ANDROID_HOME/ndk/28.2.13676358" >> "$GITHUB_ENV"
+          "$sdkmanager" --install "ndk;28.2.13676358" > /dev/null < /dev/null
+          ndk="$ANDROID_HOME/ndk/28.2.13676358"
+          test -d "$ndk"
+          echo "ANDROID_NDK_HOME=$ndk" >> "$GITHUB_ENV"
+          echo "NDK ready: $ndk"
 
       - name: Signing key
         run: |
