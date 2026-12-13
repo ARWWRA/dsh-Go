@@ -2,47 +2,118 @@
 // SPDX-License-Identifier: MIT
 // See THIRD_PARTY_NOTICES.md.
 
+import 'dart:math' as math;
+
 import 'package:dsh_client/dsh_client.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../state/chat_reveal.dart';
 import '../../state/chat_state.dart';
-import '../theme/theme.dart';
 
-/// 滑轨的几何:轨道、刻度、手柄、收起态竖条都以条带右缘往左 [axis] 为轴,
-/// 展开与收起因此在同一条线上交接。
+/// 对话页右缘的历史滑轨。平时是一枚小玻璃胶囊;按下即变形为圆头长轨,
+/// 拖动在我发的消息之间选一条,松手把那条提示顶到对话顶部。
+///
+/// 几何与配色跟复刻原型(滑轨UI预览.html)一一对应:胶囊 7×60 在 71.2% 高处,
+/// 展开成 20×210 圆头轨,轨道上蓝下灰双段、最多 10 个等分点,玻璃气泡。
 abstract final class HistoryRailMetrics {
-  /// 滑轨条带宽。
-  static const strip = 48.0;
+  /// 轨道中心在对话区的纵向位置。
+  static const centerFraction = 0.712;
 
-  /// 轴线离右缘的距离。
-  static const axis = 15.0;
+  /// 收起态胶囊。
+  static const capWidth = 7.0;
+  static const capHeight = 60.0;
+  static const capRadius = 3.5;
 
-  /// 轨道上下留白。
-  static const inset = 8.0;
+  /// 展开态长轨。
+  static const railWidth = 20.0;
+  static const railHeight = 210.0;
+  static const railRadius = 10.0;
 
-  /// 收起态竖条。
-  static const pillWidth = 6.0;
-  static const pillHeight = 88.0;
-  static const pillThumb = 20.0;
+  /// 变形时长。
+  static const morph = Duration(milliseconds: 180);
 
-  /// 收起时的触摸高度:竖条只有 6dp 宽,点不准。
-  static const pillHit = 104.0;
+  /// 轨道端点留白。
+  static const inset = 12.0;
 
-  /// 展开轨道占对话区高度的比例:上下各留 13%(跟原型一致)。
-  static const railFraction = 0.74;
+  /// 圆点范围(相对长轨顶部)。
+  static const dotFirst = 10.4;
+  static const dotLast = 198.0;
+  static const dotMax = 10;
 
-  /// 固定配色(跟复刻原型一致,不随主题变)。
-  static const pillTrack = Color(0xffe4e7eb);
-  static const blue = Color(0xff3a7afe);
-  static const railTrack = Color(0xffccd2dc);
-  static const tick = Color(0xffcbd1da);
-  static const thumbRing = Color(0xffbcd6ff);
+  /// 触摸热区。
+  static const hotWidth = 31.0;
+  static const hotHeight = 230.0;
 }
 
-/// 对话页右缘的历史滑轨。平时是一根小竖条;长按展开成滑轨,拖动在我发的消息
-/// 之间选一条,松手跳到那条消息——[ChatReveal] 把那条提示送到列表顶部。
+/// 明暗两套配色,对应 HTML 里的 :root / body[data-ds-dark-theme] .lchr-app。
+class _Palette {
+  final Color primary, seg, bar, lineUp, lineDown, dotUp, dotDown;
+  final Color halo, card, cardLine, onSurface, onVar;
+  final Color pill, pillText;
+  final Color railFill, railRing;
+
+  const _Palette({
+    required this.primary,
+    required this.seg,
+    required this.bar,
+    required this.lineUp,
+    required this.lineDown,
+    required this.dotUp,
+    required this.dotDown,
+    required this.halo,
+    required this.card,
+    required this.cardLine,
+    required this.onSurface,
+    required this.onVar,
+    required this.pill,
+    required this.pillText,
+    required this.railFill,
+    required this.railRing,
+  });
+
+  factory _Palette.of(BuildContext context) {
+    final dark = Theme.of(context).colorScheme.brightness == Brightness.dark;
+    return dark
+        ? const _Palette(
+            primary: Color(0xff267AF5),
+            seg: Color(0xff2973E5),
+            bar: Color(0xff303137),
+            lineUp: Color(0xff2F599E),
+            lineDown: Color(0xff343C49),
+            dotUp: Color(0xff9DB4DC),
+            dotDown: Color(0xff5F6672),
+            halo: Color(0xb30a0d12),
+            card: Color(0xff1E1F27),
+            cardLine: Color(0x1fffffff),
+            onSurface: Color(0xffF0F2FA),
+            onVar: Color(0xffADAEB9),
+            pill: Color(0xff1F3453),
+            pillText: Color(0xff4D9BFF),
+            railFill: Color(0x94303137),
+            railRing: Color(0x29ffffff),
+          )
+        : const _Palette(
+            primary: Color(0xff267AF5),
+            seg: Color(0xff2973E5),
+            bar: Color(0xffDCDFE4),
+            lineUp: Color(0xff5B8DEF),
+            lineDown: Color(0xffB9C0CC),
+            dotUp: Color(0xff3E6FD0),
+            dotDown: Color(0xff8A93A3),
+            halo: Color(0x29141e32),
+            card: Color(0xffffffff),
+            cardLine: Color(0x1a141e32),
+            onSurface: Color(0xff1A1D21),
+            onVar: Color(0xff6B7280),
+            pill: Color(0xffE4EEFF),
+            pillText: Color(0xff1E5FD0),
+            railFill: Color(0x8cffffff),
+            railRing: Color(0x24141e32),
+          );
+  }
+}
+
 class HistoryRail extends ConsumerStatefulWidget {
   const HistoryRail({super.key, required this.sessionId});
 
@@ -53,15 +124,15 @@ class HistoryRail extends ConsumerStatefulWidget {
 }
 
 class _HistoryRailState extends ConsumerState<HistoryRail> {
-  final _axisKey = GlobalKey();
-
-  bool _expanded = false;
-
-  /// 选中的节点;null 跟着最新一条。
   int? _selected;
-
-  /// 拖动中手指在轨道上的位置(0..1);松手才跳转。
   double? _drag;
+  double? _liveFrac;
+  int? _liveIndex;
+  bool _dragging = false;
+  bool _moved = false;
+  double _startY = 0;
+  double _cy = 0; // layout 给的轨道中心纵坐标,事件里直接复用
+  final _axisKey = GlobalKey();
 
   @override
   Widget build(BuildContext context) {
@@ -72,83 +143,72 @@ class _HistoryRailState extends ConsumerState<HistoryRail> {
     ];
     if (nodes.isEmpty) return const SizedBox.shrink();
     final count = nodes.length;
-    final index = (_selected ?? count - 1).clamp(0, count - 1);
-    final fraction = _drag ?? (count > 1 ? index / (count - 1) : 0.0);
+    final shown = _liveIndex ?? _selected ?? count - 1;
+    final index = shown.clamp(0, count - 1);
 
     return LayoutBuilder(
       builder: (context, constraints) {
         final height = constraints.maxHeight;
-        final railHeight = height * HistoryRailMetrics.railFraction;
-        final railTop = (height - railHeight) / 2;
-        final hitTop = _expanded ? railTop : (height - HistoryRailMetrics.pillHit) / 2;
-        final hitHeight = _expanded ? railHeight : HistoryRailMetrics.pillHit;
+        final cy = height * HistoryRailMetrics.centerFraction;
+        _cy = cy;
+        final railTop = cy - HistoryRailMetrics.railHeight / 2;
         return Stack(
           children: [
-            // 轨道轴线:把手指位置换算成 0..1。收起时也在,长按第一下就算得准。
+            // 锚点:中心即轨道中心,供事件把屏幕坐标换算成比例(不画任何东西)。
             Positioned(
               key: _axisKey,
-              right: 0,
-              top: railTop,
-              width: HistoryRailMetrics.strip,
-              height: railHeight,
+              right: 16,
+              top: cy - 1,
+              width: 20,
+              height: 2,
               child: const SizedBox.expand(),
             ),
-            TweenAnimationBuilder<double>(
-              tween: Tween<double>(end: _expanded ? 1 : 0),
-              duration: AppMotion.of(context, AppMotion.emphasized),
-              curve: AppMotion.std,
-              builder: (context, t, _) => Stack(
-                children: [
-                  // 滑轨从中心纵向张开:内容保持原样,只裁可见范围。
-                  Positioned(
-                    right: 0,
-                    top: railTop + railHeight * (1 - t) / 2,
-                    width: HistoryRailMetrics.strip,
-                    height: railHeight * t,
-                    child: ClipRect(
-                      child: OverflowBox(
-                        alignment: Alignment.center,
-                        minHeight: railHeight,
-                        maxHeight: railHeight,
-                        child: Opacity(
-                          opacity: t.clamp(0.0, 1.0),
-                          child: _Rail(count: count, fraction: fraction, height: railHeight),
-                        ),
-                      ),
-                    ),
-                  ),
-                  Positioned(
-                    right: HistoryRailMetrics.axis - HistoryRailMetrics.pillWidth / 2,
-                    top: (height - HistoryRailMetrics.pillHeight) / 2,
-                    width: HistoryRailMetrics.pillWidth,
-                    height: HistoryRailMetrics.pillHeight,
-                    child: Opacity(opacity: (1 - t).clamp(0.0, 1.0), child: _Pill(fraction: fraction)),
-                  ),
-                  if (_expanded)
-                    Positioned(
-                      right: HistoryRailMetrics.strip + 4,
-                      top: railTop + HistoryRailMetrics.inset + (railHeight - 2 * HistoryRailMetrics.inset) * fraction,
-                      child: FractionalTranslation(
-                        translation: const Offset(0, -0.5),
-                        child: _RailBubble(index: index, total: count, title: _title(nodes[index])),
-                      ),
-                    ),
-                ],
+            // 变形中的轨道:按下即展开,松手收回。尺寸/圆角一起插值,端帽首尾相接。
+            AnimatedContainer(
+              duration: HistoryRailMetrics.morph,
+              curve: Curves.easeOut,
+              width: _dragging ? HistoryRailMetrics.railWidth : HistoryRailMetrics.capWidth,
+              height: _dragging ? HistoryRailMetrics.railHeight : HistoryRailMetrics.capHeight,
+              alignment: Alignment.center,
+              child: _Rail(
+                count: count,
+                fraction: _drag,
+                dragging: _dragging,
+                liveIndex: _liveIndex,
               ),
             ),
+            // 收起态胶囊的定位:中心固定在 cy。
             Positioned(
-              right: 0,
-              top: hitTop,
-              width: HistoryRailMetrics.strip,
-              height: hitHeight,
+              right: 16,
+              top: cy - (_dragging ? HistoryRailMetrics.railHeight : HistoryRailMetrics.capHeight) / 2,
+              child: IgnorePointer(
+                child: SizedBox(
+                  width: _dragging ? HistoryRailMetrics.railWidth : HistoryRailMetrics.capWidth,
+                  height: _dragging ? HistoryRailMetrics.railHeight : HistoryRailMetrics.capHeight,
+                ),
+              ),
+            ),
+            // 气泡:拖动时显示,中心跟着滑钮。
+            if (_dragging && _liveIndex != null)
+              Positioned(
+                right: 44,
+                top: railTop + 12 + (HistoryRailMetrics.railHeight - 24) * (_drag ?? 0) - 45,
+                child: IgnorePointer(
+                  child: _Bubble(index: index, total: count, title: _title(nodes[index])),
+                ),
+              ),
+            // 触摸热区:始终在 71.2%,按下/拖动/松手都在这里。
+            Positioned(
+              right: 4,
+              top: cy - HistoryRailMetrics.hotHeight / 2,
+              width: HistoryRailMetrics.hotWidth,
+              height: HistoryRailMetrics.hotHeight,
               child: GestureDetector(
                 behavior: HitTestBehavior.opaque,
-                onLongPressStart: (details) => setState(() {
-                  _expanded = true;
-                  _drag = _fractionAt(details.globalPosition);
-                }),
-                onLongPressMoveUpdate: (details) => setState(() => _drag = _fractionAt(details.globalPosition)),
-                onLongPressEnd: (_) => _release(nodes),
+                onPanDown: (d) => _begin(d.globalPosition, nodes),
+                onPanUpdate: (d) => _move(d.globalPosition, nodes),
+                onPanEnd: (_) => _end(nodes),
+                onPanCancel: () => _end(nodes),
                 child: const SizedBox.expand(),
               ),
             ),
@@ -158,153 +218,212 @@ class _HistoryRailState extends ConsumerState<HistoryRail> {
     );
   }
 
-  double _fractionAt(Offset global) {
+  /// 按长轨几何算题号(稳定,不因展开补间跳号)。globalY 为屏幕坐标。
+  int _longIndex(double globalY, int count) {
     final box = _axisKey.currentContext?.findRenderObject() as RenderBox?;
-    if (box == null || box.size.height <= 2 * HistoryRailMetrics.inset) return 0;
-    final dy = box.globalToLocal(global).dy - HistoryRailMetrics.inset;
-    return (dy / (box.size.height - 2 * HistoryRailMetrics.inset)).clamp(0.0, 1.0);
+    final centerScreen = box != null && box.hasSize
+        ? box.localToGlobal(Offset(box.size.width / 2, box.size.height / 2)).dy
+        : globalY;
+    const longH = HistoryRailMetrics.railHeight;
+    final top = centerScreen - longH / 2 + HistoryRailMetrics.inset;
+    final span = longH - 2 * HistoryRailMetrics.inset;
+    final f = (globalY - top) / span;
+    return (f.clamp(0.0, 1.0) * (count - 1)).round().clamp(0, count - 1);
   }
 
-  void _release(List<UserChatItem> nodes) {
-    final count = nodes.length;
-    final index = count <= 1 ? 0 : ((_drag ?? 0) * (count - 1)).round().clamp(0, count - 1);
+  /// 滑钮比例:按手指相对轨道中心的位置。globalY 是屏幕坐标,_cy 是轨道中心在
+  /// 这个 widget 局部坐标里的位置——两者差一个固定偏移,由首个 onPanDown 标定。
+  double _fraction(double globalY, double cy) {
+    final box = _axisKey.currentContext?.findRenderObject() as RenderBox?;
+    // 轨道中心的屏幕纵坐标:用带 key 的占位盒 localToGlobal 得到,避免硬编码偏移。
+    double centerScreen;
+    if (box != null && box.hasSize) {
+      centerScreen = box.localToGlobal(Offset(box.size.width / 2, box.size.height / 2)).dy;
+    } else {
+      centerScreen = cy;
+    }
+    final h = _dragging ? HistoryRailMetrics.railHeight : HistoryRailMetrics.capHeight;
+    final top = centerScreen - h / 2 + HistoryRailMetrics.inset;
+    final span = h - 2 * HistoryRailMetrics.inset;
+    return ((globalY - top) / span).clamp(0.0, 1.0);
+  }
+
+  void _begin(Offset global, List<UserChatItem> nodes) {
     setState(() {
-      _expanded = false;
-      _drag = null;
-      _selected = index;
+      _dragging = true;
+      _moved = false;
+      _startY = global.dy;
     });
-    ref.read(chatRevealProvider.notifier).reveal(widget.sessionId, promptSeq: nodes[index].seq, toTurn: true);
+    _updateFrom(global, nodes);
+  }
+
+  void _move(Offset global, List<UserChatItem> nodes) {
+    if (!_dragging) return;
+    if ((global.dy - _startY).abs() > 4) _moved = true;
+    _updateFrom(global, nodes);
+  }
+
+  void _updateFrom(Offset global, List<UserChatItem> nodes) {
+    final count = nodes.length;
+    setState(() {
+      _liveFrac = _fraction(global.dy, _cy);
+      _liveIndex = count <= 1 ? 0 : _longIndex(global.dy, count);
+      _drag = _liveFrac;
+    });
+  }
+
+  void _end(List<UserChatItem> nodes) {
+    if (!_dragging) return;
+    final picked = _moved ? _liveIndex : null;
+    setState(() {
+      _dragging = false;
+      if (picked != null) _selected = picked.clamp(0, nodes.length - 1);
+      _liveIndex = null;
+      _liveFrac = null;
+      _drag = null;
+      _moved = false;
+    });
+    if (picked != null) {
+      ref.read(chatRevealProvider.notifier).reveal(widget.sessionId, promptSeq: nodes[picked].seq, toTurn: true);
+    }
   }
 
   static String _title(UserChatItem node) => node.text.replaceAll(RegExp(r'\s+'), ' ').trim();
 }
 
-/// 展开的滑轨:轨道、等分刻度、手柄。
+/// 轨道:收起态是一枚胶囊,展开态是上蓝下灰的双段圆头轨 + 等分圆点 + 滑钮。
+/// 半透明叠加会变亮,所以端帽与中间矩形必须由同一 r 推导、互不重叠。
 class _Rail extends StatelessWidget {
-  const _Rail({required this.count, required this.fraction, required this.height});
+  const _Rail({required this.count, required this.fraction, required this.dragging, required this.liveIndex});
 
   final int count;
-  final double fraction;
-  final double height;
+  final double? fraction;
+  final bool dragging;
+  final int? liveIndex;
 
   @override
   Widget build(BuildContext context) {
-    final span = height - 2 * HistoryRailMetrics.inset;
-    final axis = HistoryRailMetrics.axis;
-    return Stack(
-      children: [
-        Positioned(
-          right: axis - 1,
-          top: HistoryRailMetrics.inset,
-          width: 2,
-          height: span,
-          child: DecoratedBox(
-            decoration: BoxDecoration(color: HistoryRailMetrics.railTrack, borderRadius: BorderRadius.circular(1)),
-          ),
-        ),
-        for (var i = 0; i < count; i++)
-          Positioned(
-            right: axis - 3,
-            top: HistoryRailMetrics.inset + span * (count > 1 ? i / (count - 1) : 0) - 3,
-            width: 6,
-            height: 6,
-            child: DecoratedBox(decoration: BoxDecoration(color: HistoryRailMetrics.tick, shape: BoxShape.circle)),
-          ),
-        Positioned(
-          right: axis - 10,
-          top: HistoryRailMetrics.inset + span * fraction - 10,
-          width: 20,
-          height: 20,
-          child: DecoratedBox(
-            decoration: BoxDecoration(
-              shape: BoxShape.circle,
-              border: Border.all(color: HistoryRailMetrics.thumbRing, width: 2),
-            ),
-          ),
-        ),
-        Positioned(
-          right: axis - 5,
-          top: HistoryRailMetrics.inset + span * fraction - 5,
-          width: 10,
-          height: 10,
-          child: DecoratedBox(decoration: BoxDecoration(color: HistoryRailMetrics.blue, shape: BoxShape.circle)),
-        ),
-      ],
+    final p = _Palette.of(context);
+    final r = dragging ? HistoryRailMetrics.railRadius : HistoryRailMetrics.capRadius;
+    final f = fraction ?? 0;
+    return CustomPaint(
+      painter: _RailPainter(p: p, radius: r, fraction: f, dragging: dragging, count: count),
+      child: const SizedBox.expand(),
     );
   }
 }
 
-/// 收起态竖条:一段蓝条标出当前选中的位置。
-class _Pill extends StatelessWidget {
-  const _Pill({required this.fraction});
+class _RailPainter extends CustomPainter {
+  _RailPainter({required this.p, required this.radius, required this.fraction, required this.dragging, required this.count});
 
-  final double fraction;
+  final _Palette p;
+  final double radius, fraction;
+  final bool dragging;
+  final int count;
 
   @override
-  Widget build(BuildContext context) {
-    final radius = BorderRadius.circular(HistoryRailMetrics.pillWidth / 2);
-    return Stack(
-      children: [
-        Positioned.fill(child: DecoratedBox(decoration: BoxDecoration(color: HistoryRailMetrics.pillTrack, borderRadius: radius))),
-        Positioned(
-          left: 0,
-          right: 0,
-          top: (HistoryRailMetrics.pillHeight - HistoryRailMetrics.pillThumb) * fraction,
-          height: HistoryRailMetrics.pillThumb,
-          child: DecoratedBox(decoration: BoxDecoration(color: HistoryRailMetrics.blue, borderRadius: radius)),
-        ),
-      ],
-    );
+  void paint(Canvas canvas, Size size) {
+    final rect = Offset.zero & size;
+    final r = math.min(radius, size.shortestSide / 2);
+    // 胶囊本体:圆角矩形 + 半透明填充 + 描边。
+    final bg = RRect.fromRectAndRadius(rect, Radius.circular(r));
+    canvas.drawRRect(bg, Paint()..color = p.railFill);
+    canvas.drawRRect(bg, Paint()..color = p.railRing..style = PaintingStyle.stroke..strokeWidth = 1);
+
+    if (!dragging) {
+      // 收起态:中间一段竖直蓝条标位置。
+      final thumbH = 12.0;
+      final span = size.height - thumbH;
+      final top = span * fraction;
+      canvas.drawRRect(
+        RRect.fromRectAndRadius(Rect.fromLTWH(0, top, size.width, thumbH), Radius.circular(r)),
+        Paint()..color = p.seg,
+      );
+      return;
+    }
+
+    // 展开态:上蓝下灰双段线,端点内缩 12。
+    final inset = HistoryRailMetrics.inset;
+    final x = size.width / 2;
+    final top = inset;
+    final bottom = size.height - inset;
+    final split = top + (bottom - top) * fraction;
+    final lineW = 1.2;
+    if (split > top) {
+      canvas.drawLine(Offset(x, top), Offset(x, split), Paint()..color = p.lineUp..strokeWidth = lineW);
+    }
+    if (split < bottom) {
+      canvas.drawLine(Offset(x, split), Offset(x, bottom), Paint()..color = p.lineDown..strokeWidth = lineW);
+    }
+
+    // 圆点:最多 10 个,从 dotFirst 到 dotLast 等分。
+    final dots = math.min(count, HistoryRailMetrics.dotMax);
+    final dFirst = HistoryRailMetrics.dotFirst;
+    final dLast = math.min(HistoryRailMetrics.dotLast, size.height - inset);
+    for (var i = 0; i < dots; i++) {
+      final dy = dots > 1 ? dFirst + i * (dLast - dFirst) / (dots - 1) : dFirst;
+      final up = dy <= split;
+      canvas.drawCircle(Offset(x, dy), 1, Paint()..color = up ? p.dotUp : p.dotDown);
+    }
+
+    // 滑钮:蓝点 + 光晕。
+    final knobY = top + (bottom - top) * fraction;
+    canvas.drawCircle(Offset(x, knobY), 6, Paint()..color = p.halo);
+    canvas.drawCircle(Offset(x, knobY), 2.15, Paint()..color = p.primary);
   }
+
+  @override
+  bool shouldRepaint(covariant _RailPainter old) =>
+      old.radius != radius || old.fraction != fraction || old.dragging != dragging || old.count != count || old.p.primary != p.primary;
 }
 
-/// 拖动时跟着手柄的气泡。
-class _RailBubble extends StatelessWidget {
-  const _RailBubble({required this.index, required this.total, required this.title});
+/// 玻璃气泡:240×90,18 圆角,Q 药丸 + 松手定位 + 标题两行。
+class _Bubble extends StatelessWidget {
+  const _Bubble({required this.index, required this.total, required this.title});
 
-  final int index;
-  final int total;
+  final int index, total;
   final String title;
 
   @override
   Widget build(BuildContext context) {
-    final theme = Theme.of(context);
+    final p = _Palette.of(context);
     return Container(
-      constraints: const BoxConstraints(maxWidth: 240),
-      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+      width: 240,
+      height: 90,
+      padding: const EdgeInsets.symmetric(horizontal: 19, vertical: 13),
       decoration: BoxDecoration(
-        color: const Color(0xffffffff),
-        borderRadius: BorderRadius.circular(16),
-        boxShadow: [BoxShadow(color: Colors.black.withValues(alpha: 0.12), blurRadius: 20, offset: const Offset(0, 6))],
+        color: p.card,
+        borderRadius: BorderRadius.circular(18),
+        border: Border.all(color: p.cardLine),
+        boxShadow: [BoxShadow(color: const Color(0x33000000), blurRadius: 12, offset: const Offset(0, 4))],
       ),
       child: Column(
-        mainAxisSize: MainAxisSize.min,
+        mainAxisAlignment: MainAxisAlignment.center,
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           Row(
-            mainAxisSize: MainAxisSize.min,
             children: [
               Container(
-                padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 2),
-                decoration: BoxDecoration(color: const Color(0xffe9f0ff), borderRadius: BorderRadius.circular(11)),
+                padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 1),
+                decoration: BoxDecoration(color: p.pill, borderRadius: BorderRadius.circular(6)),
                 child: Text(
                   'Q${index + 1} / $total',
-                  style: theme.textTheme.labelLarge?.copyWith(
-                    color: HistoryRailMetrics.blue,
-                    fontWeight: FontWeight.w700,
-                  ),
+                  style: TextStyle(color: p.pillText, fontSize: 10.5, fontWeight: FontWeight.w700, height: 1.35),
                 ),
               ),
               const SizedBox(width: 8),
-              Text('松手定位', style: theme.textTheme.labelMedium?.copyWith(color: const Color(0xff9aa0a8))),
+              Text('松手定位', style: TextStyle(color: p.onVar, fontSize: 10.5)),
             ],
           ),
-          const SizedBox(height: 4),
-          Text(
-            title,
-            maxLines: 1,
-            overflow: TextOverflow.ellipsis,
-            style: theme.textTheme.bodyMedium?.copyWith(fontWeight: FontWeight.w600, color: const Color(0xff1a1d21)),
+          const SizedBox(height: 7),
+          SizedBox(
+            height: 36,
+            child: Text(
+              title,
+              style: TextStyle(color: p.onSurface, fontSize: 12, height: 1.5, fontWeight: FontWeight.w400),
+              maxLines: 2,
+              overflow: TextOverflow.ellipsis,
+            ),
           ),
         ],
       ),
