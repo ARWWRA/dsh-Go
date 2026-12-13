@@ -12,7 +12,8 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../state/chat_reveal.dart';
 import '../../state/chat_state.dart';
 
-/// 聊天列表把滚动进度(0 顶部 / 1 底部)写到这里,滑轨收起态的蓝条据此跟随。
+/// 聊天列表把当前滚动位置写到这里(0..1 连续像素比)。蓝条显示时再量化到
+/// "我发的消息"等分点:只在跨过一条我的消息时才跳一格,不随像素连续抖。
 /// 用普通 Map 而不是 Riverpod provider:chat_screen 的 ScrollNotification 回调是
 /// 一个闭包,写这里最直接,不需要跨 widget 树建立 provider 依赖。
 final Map<String, ValueNotifier<double>> _scrollProgress = {};
@@ -141,6 +142,7 @@ class _HistoryRailState extends ConsumerState<HistoryRail> {
   bool _moved = false;
   double _startY = 0;
   double _cy = 0; // layout 给的轨道中心纵坐标,事件里直接复用
+  int _pillStep = -1; // 短轨蓝条当前停在"第几条我发的消息",迟滞避免来回抖
   final _axisKey = GlobalKey();
 
   @override
@@ -164,6 +166,11 @@ class _HistoryRailState extends ConsumerState<HistoryRail> {
             final index = shown.clamp(0, count - 1);
             // 长轨仍用原始 progress(保持原样);短轨内部另做平滑,两者互不干扰。
             final fraction = _dragging ? (_drag ?? 0) : progress;
+            // 短轨:按"我发的消息"等分,带迟滞——只有目标跨过当前一格(±1)才更新,
+            // 像素百分比在边界附近抖动时蓝条不会来回跳。
+            final targetStep = count > 1 ? (progress * (count - 1)).round().clamp(0, count - 1) : 0;
+            if (_pillStep < 0 || (targetStep - _pillStep).abs() >= 1) _pillStep = targetStep;
+            final pillFraction = count > 1 ? _pillStep / (count - 1) : 1.0;
             final railTop = cy - HistoryRailMetrics.railHeight / 2;
             return Stack(
               children: [
@@ -182,8 +189,7 @@ class _HistoryRailState extends ConsumerState<HistoryRail> {
                     child: _Rail(
                       count: count,
                       fraction: fraction,
-                      // 短轨滑块用量化到节点的值(稳定),长轨 fraction 保持原样。
-                      pillFraction: count > 1 ? ((progress * (count - 1)).round() / (count - 1)).clamp(0.0, 1.0) : 1.0,
+                      pillFraction: pillFraction,
                       dragging: _dragging,
                       liveIndex: _liveIndex,
                     ),
