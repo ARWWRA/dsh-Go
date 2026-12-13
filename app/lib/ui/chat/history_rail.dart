@@ -185,17 +185,19 @@ class _HistoryRailState extends ConsumerState<HistoryRail> {
                 ),
               ),
             // 触摸热区:始终在 71.2%,按下/拖动/松手都在这里。
+            // 必须用 Listener 的原始指针事件:GestureDetector 的 onPan 走手势竞技,
+            // 按住展开会被别的手势判赢而 onPanCancel,表现为"闪一下就收回"。
             Positioned(
               right: 4,
               top: cy - HistoryRailMetrics.hotHeight / 2,
               width: HistoryRailMetrics.hotWidth,
               height: HistoryRailMetrics.hotHeight,
-              child: GestureDetector(
+              child: Listener(
                 behavior: HitTestBehavior.opaque,
-                onPanDown: (d) => _begin(d.globalPosition, nodes),
-                onPanUpdate: (d) => _move(d.globalPosition, nodes),
-                onPanEnd: (_) => _end(nodes),
-                onPanCancel: () => _end(nodes),
+                onPointerDown: (e) => _begin(e.position, nodes),
+                onPointerMove: (e) => _move(e.position, nodes),
+                onPointerUp: (e) => _end(nodes),
+                onPointerCancel: (e) => _end(nodes),
                 child: const SizedBox.expand(),
               ),
             ),
