@@ -317,12 +317,16 @@ class _RailPainter extends CustomPainter {
     canvas.drawRRect(bg, Paint()..color = p.railRing..style = PaintingStyle.stroke..strokeWidth = 1);
 
     if (!dragging) {
-      // 收起态:中间一段竖直蓝条标位置。
-      final thumbH = 12.0;
-      final span = size.height - thumbH;
-      final top = span * fraction;
+      // 收起态:胶囊中间一段细蓝条标位置(3.7×12,圆角2)。
+      // 跟 JS 一致:inset=10,span=高-20,蓝条中心沿 span 移动。
+      const thumbW = 3.7;
+      const thumbH = 12.0;
+      const inset = 10.0;
+      final span = size.height - inset * 2;
+      final cyBar = inset + span * fraction;
+      final x = (size.width - thumbW) / 2;
       canvas.drawRRect(
-        RRect.fromRectAndRadius(Rect.fromLTWH(0, top, size.width, thumbH), Radius.circular(r)),
+        RRect.fromRectAndRadius(Rect.fromLTWH(x, cyBar - thumbH / 2, thumbW, thumbH), const Radius.circular(2)),
         Paint()..color = p.seg,
       );
       return;
