@@ -3,6 +3,7 @@
 // See THIRD_PARTY_NOTICES.md.
 
 import 'dart:math' as math;
+import 'dart:ui' show ImageFilter;
 
 import 'package:dsh_client/dsh_client.dart';
 import 'package:flutter/material.dart';
@@ -377,42 +378,59 @@ class _Bubble extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final p = _Palette.of(context);
-    return Container(
+    return SizedBox(
       width: 240,
       height: 90,
-      padding: const EdgeInsets.symmetric(horizontal: 19, vertical: 13),
-      decoration: BoxDecoration(
-        color: p.card,
-        borderRadius: BorderRadius.circular(18),
-        border: Border.all(color: p.cardLine),
-        boxShadow: [BoxShadow(color: const Color(0x33000000), blurRadius: 12, offset: const Offset(0, 4))],
-      ),
-      child: Column(
-        mainAxisAlignment: MainAxisAlignment.center,
-        crossAxisAlignment: CrossAxisAlignment.start,
+      child: Stack(
         children: [
-          Row(
-            children: [
-              Container(
-                padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 1),
-                decoration: BoxDecoration(color: p.pill, borderRadius: BorderRadius.circular(6)),
-                child: Text(
-                  'Q${index + 1} / $total',
-                  style: TextStyle(color: p.pillText, fontSize: 10.5, fontWeight: FontWeight.w700, height: 1.35),
+          // 玻璃底:blur(10px) saturate(140%) + 半透明填充 + 1px 描边 + 柔和投影。
+          Positioned.fill(
+            child: ClipRRect(
+              borderRadius: BorderRadius.circular(18),
+              child: BackdropFilter(
+                filter: ImageFilter.blur(sigmaX: 10, sigmaY: 10),
+                child: Container(
+                  decoration: BoxDecoration(
+                    color: p.railFill,
+                    borderRadius: BorderRadius.circular(18),
+                    border: Border.all(color: p.railRing),
+                    boxShadow: [BoxShadow(color: const Color(0x22000000), blurRadius: 12, offset: const Offset(0, 4))],
+                  ),
                 ),
               ),
-              const SizedBox(width: 8),
-              Text('松手定位', style: TextStyle(color: p.onVar, fontSize: 10.5)),
-            ],
+            ),
           ),
-          const SizedBox(height: 7),
-          SizedBox(
-            height: 36,
-            child: Text(
-              title,
-              style: TextStyle(color: p.onSurface, fontSize: 12, height: 1.5, fontWeight: FontWeight.w400),
-              maxLines: 2,
-              overflow: TextOverflow.ellipsis,
+          Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 19, vertical: 13),
+            child: Column(
+              mainAxisAlignment: MainAxisAlignment.center,
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Row(
+                  children: [
+                    Container(
+                      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 1),
+                      decoration: BoxDecoration(color: p.pill, borderRadius: BorderRadius.circular(6)),
+                      child: Text(
+                        'Q${index + 1} / $total',
+                        style: TextStyle(color: p.pillText, fontSize: 10.5, fontWeight: FontWeight.w700, height: 1.35),
+                      ),
+                    ),
+                    const SizedBox(width: 8),
+                    Text('松手定位', style: TextStyle(color: p.onVar, fontSize: 10.5)),
+                  ],
+                ),
+                const SizedBox(height: 7),
+                SizedBox(
+                  height: 36,
+                  child: Text(
+                    title,
+                    style: TextStyle(color: p.onSurface, fontSize: 12, height: 1.5, fontWeight: FontWeight.w400),
+                    maxLines: 2,
+                    overflow: TextOverflow.ellipsis,
+                  ),
+                ),
+              ],
             ),
           ),
         ],
