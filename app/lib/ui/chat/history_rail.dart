@@ -154,37 +154,23 @@ class _HistoryRailState extends ConsumerState<HistoryRail> {
         final railTop = cy - HistoryRailMetrics.railHeight / 2;
         return Stack(
           children: [
-            // 锚点:中心即轨道中心,供事件把屏幕坐标换算成比例(不画任何东西)。
+            // 变形中的轨道:按下即展开,松手收回。尺寸/圆角一起插值,端帽首尾相接。
+            // 必须 Positioned 到右缘:Stack 里非定位的子节点会跑到左上角。
             Positioned(
               key: _axisKey,
               right: 16,
-              top: cy - 1,
-              width: 20,
-              height: 2,
-              child: const SizedBox.expand(),
-            ),
-            // 变形中的轨道:按下即展开,松手收回。尺寸/圆角一起插值,端帽首尾相接。
-            AnimatedContainer(
-              duration: HistoryRailMetrics.morph,
-              curve: Curves.easeOut,
-              width: _dragging ? HistoryRailMetrics.railWidth : HistoryRailMetrics.capWidth,
-              height: _dragging ? HistoryRailMetrics.railHeight : HistoryRailMetrics.capHeight,
-              alignment: Alignment.center,
-              child: _Rail(
-                count: count,
-                fraction: _drag,
-                dragging: _dragging,
-                liveIndex: _liveIndex,
-              ),
-            ),
-            // 收起态胶囊的定位:中心固定在 cy。
-            Positioned(
-              right: 16,
               top: cy - (_dragging ? HistoryRailMetrics.railHeight : HistoryRailMetrics.capHeight) / 2,
-              child: IgnorePointer(
-                child: SizedBox(
-                  width: _dragging ? HistoryRailMetrics.railWidth : HistoryRailMetrics.capWidth,
-                  height: _dragging ? HistoryRailMetrics.railHeight : HistoryRailMetrics.capHeight,
+              child: AnimatedContainer(
+                duration: HistoryRailMetrics.morph,
+                curve: Curves.easeOut,
+                width: _dragging ? HistoryRailMetrics.railWidth : HistoryRailMetrics.capWidth,
+                height: _dragging ? HistoryRailMetrics.railHeight : HistoryRailMetrics.capHeight,
+                alignment: Alignment.center,
+                child: _Rail(
+                  count: count,
+                  fraction: _drag,
+                  dragging: _dragging,
+                  liveIndex: _liveIndex,
                 ),
               ),
             ),
