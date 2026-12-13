@@ -162,7 +162,7 @@ class _HistoryRailState extends ConsumerState<HistoryRail> {
             final count = nodes.length;
             final shown = _liveIndex ?? _selected ?? count - 1;
             final index = shown.clamp(0, count - 1);
-            // 收起态蓝条跟着对话滚动;拖动时用手指位置。
+            // 长轨仍用原始 progress(保持原样);短轨内部另做平滑,两者互不干扰。
             final fraction = _dragging ? (_drag ?? 0) : progress;
             final railTop = cy - HistoryRailMetrics.railHeight / 2;
             return Stack(
@@ -182,6 +182,8 @@ class _HistoryRailState extends ConsumerState<HistoryRail> {
                     child: _Rail(
                       count: count,
                       fraction: fraction,
+                      // 短轨滑块用量化到节点的值(稳定),长轨 fraction 保持原样。
+                      pillFraction: count > 1 ? ((progress * (count - 1)).round() / (count - 1)).clamp(0.0, 1.0) : 1.0,
                       dragging: _dragging,
                       liveIndex: _liveIndex,
                     ),
@@ -297,10 +299,11 @@ class _HistoryRailState extends ConsumerState<HistoryRail> {
 /// 轨道:收起态是一枚胶囊,展开态是上蓝下灰的双段圆头轨 + 等分圆点 + 滑钮。
 /// 半透明叠加会变亮,所以端帽与中间矩形必须由同一 r 推导、互不重叠。
 class _Rail extends StatelessWidget {
-  const _Rail({required this.count, required this.fraction, required this.dragging, required this.liveIndex});
+  const _Rail({required this.count, required this.fraction, required this.pillFraction, required this.dragging, required this.liveIndex});
 
   final int count;
   final double? fraction;
+  final double pillFraction;
   final bool dragging;
   final int? liveIndex;
 
@@ -310,17 +313,31 @@ class _Rail extends StatelessWidget {
     final r = dragging ? HistoryRailMetrics.railRadius : HistoryRailMetrics.capRadius;
     final f = fraction ?? 0;
     return CustomPaint(
-      painter: _RailPainter(p: p, radius: r, fraction: f, dragging: dragging, count: count),
+      painter: _RailPainter(
+        p: p,
+        radius: r,
+        fraction: f,
+        pillFraction: pillFraction,
+        dragging: dragging,
+        count: count,
+      ),
       child: const SizedBox.expand(),
     );
   }
 }
 
 class _RailPainter extends CustomPainter {
-  _RailPainter({required this.p, required this.radius, required this.fraction, required this.dragging, required this.count});
+  _RailPainter({
+    required this.p,
+    required this.radius,
+    required this.fraction,
+    required this.pillFraction,
+    required this.dragging,
+    required this.count,
+  });
 
   final _Palette p;
-  final double radius, fraction;
+  final double radius, fraction, pillFraction;
   final bool dragging;
   final int count;
 
@@ -340,7 +357,7 @@ class _RailPainter extends CustomPainter {
       const thumbH = 12.0;
       const inset = 10.0;
       final span = size.height - inset * 2;
-      final cyBar = inset + span * fraction;
+      final cyBar = inset + span * pillFraction;
       final x = (size.width - thumbW) / 2;
       canvas.drawRRect(
         RRect.fromRectAndRadius(Rect.fromLTWH(x, cyBar - thumbH / 2, thumbW, thumbH), const Radius.circular(2)),
@@ -381,7 +398,8 @@ class _RailPainter extends CustomPainter {
 
   @override
   bool shouldRepaint(covariant _RailPainter old) =>
-      old.radius != radius || old.fraction != fraction || old.dragging != dragging || old.count != count || old.p.primary != p.primary;
+      old.radius != radius || old.fraction != fraction || old.pillFraction != pillFraction ||
+      old.dragging != dragging || old.count != count || old.p.primary != p.primary;
 }
 
 /// 玻璃气泡:240×90,18 圆角,Q 药丸 + 松手定位 + 标题两行。
