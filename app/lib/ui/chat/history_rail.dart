@@ -142,7 +142,7 @@ class _HistoryRailState extends ConsumerState<HistoryRail> {
   bool _moved = false;
   double _startY = 0;
   double _cy = 0; // layout 给的轨道中心纵坐标,事件里直接复用
-  int _pillStep = -1; // 短轨蓝条当前停在"第几条我发的消息",迟滞避免来回抖
+  int _pillStep = -1; // 短轨蓝条当前停在第几条对话(全对话等分),迟滞避免来回抖
   final _axisKey = GlobalKey();
 
   @override
@@ -166,11 +166,12 @@ class _HistoryRailState extends ConsumerState<HistoryRail> {
             final index = shown.clamp(0, count - 1);
             // 长轨仍用原始 progress(保持原样);短轨内部另做平滑,两者互不干扰。
             final fraction = _dragging ? (_drag ?? 0) : progress;
-            // 短轨:按"我发的消息"等分,带迟滞——只有目标跨过当前一格(±1)才更新,
-            // 像素百分比在边界附近抖动时蓝条不会来回跳。
-            final targetStep = count > 1 ? (progress * (count - 1)).round().clamp(0, count - 1) : 0;
+            // 短轨:匹配整个对话内容——按 items.length(全部消息)等分,带迟滞;
+            // 长轨 fraction 保持原样。
+            final total = items.length;
+            final targetStep = total > 1 ? (progress * (total - 1)).round().clamp(0, total - 1) : 0;
             if (_pillStep < 0 || (targetStep - _pillStep).abs() >= 1) _pillStep = targetStep;
-            final pillFraction = count > 1 ? _pillStep / (count - 1) : 1.0;
+            final pillFraction = total > 1 ? _pillStep / (total - 1) : 1.0;
             final railTop = cy - HistoryRailMetrics.railHeight / 2;
             return Stack(
               children: [
