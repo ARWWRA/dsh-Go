@@ -29,6 +29,16 @@ abstract final class HistoryRailMetrics {
 
   /// 收起时的触摸高度:竖条只有 6dp 宽,点不准。
   static const pillHit = 104.0;
+
+  /// 展开轨道占对话区高度的比例:上下各留 13%(跟原型一致)。
+  static const railFraction = 0.74;
+
+  /// 固定配色(跟复刻原型一致,不随主题变)。
+  static const pillTrack = Color(0xffe4e7eb);
+  static const blue = Color(0xff3a7afe);
+  static const railTrack = Color(0xffccd2dc);
+  static const tick = Color(0xffcbd1da);
+  static const thumbRing = Color(0xffbcd6ff);
 }
 
 /// 对话页右缘的历史滑轨。平时是一根小竖条;长按展开成滑轨,拖动在我发的消息
@@ -68,7 +78,7 @@ class _HistoryRailState extends ConsumerState<HistoryRail> {
     return LayoutBuilder(
       builder: (context, constraints) {
         final height = constraints.maxHeight;
-        final railHeight = height * 0.52;
+        final railHeight = height * HistoryRailMetrics.railFraction;
         final railTop = (height - railHeight) / 2;
         final hitTop = _expanded ? railTop : (height - HistoryRailMetrics.pillHit) / 2;
         final hitHeight = _expanded ? railHeight : HistoryRailMetrics.pillHit;
@@ -179,7 +189,6 @@ class _Rail extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final scheme = Theme.of(context).colorScheme;
     final span = height - 2 * HistoryRailMetrics.inset;
     final axis = HistoryRailMetrics.axis;
     return Stack(
@@ -190,7 +199,7 @@ class _Rail extends StatelessWidget {
           width: 2,
           height: span,
           child: DecoratedBox(
-            decoration: BoxDecoration(color: scheme.outlineVariant, borderRadius: BorderRadius.circular(1)),
+            decoration: BoxDecoration(color: HistoryRailMetrics.railTrack, borderRadius: BorderRadius.circular(1)),
           ),
         ),
         for (var i = 0; i < count; i++)
@@ -199,7 +208,7 @@ class _Rail extends StatelessWidget {
             top: HistoryRailMetrics.inset + span * (count > 1 ? i / (count - 1) : 0) - 3,
             width: 6,
             height: 6,
-            child: DecoratedBox(decoration: BoxDecoration(color: scheme.outline, shape: BoxShape.circle)),
+            child: DecoratedBox(decoration: BoxDecoration(color: HistoryRailMetrics.tick, shape: BoxShape.circle)),
           ),
         Positioned(
           right: axis - 10,
@@ -209,7 +218,7 @@ class _Rail extends StatelessWidget {
           child: DecoratedBox(
             decoration: BoxDecoration(
               shape: BoxShape.circle,
-              border: Border.all(color: scheme.primary.withValues(alpha: 0.45), width: 2),
+              border: Border.all(color: HistoryRailMetrics.thumbRing, width: 2),
             ),
           ),
         ),
@@ -218,7 +227,7 @@ class _Rail extends StatelessWidget {
           top: HistoryRailMetrics.inset + span * fraction - 5,
           width: 10,
           height: 10,
-          child: DecoratedBox(decoration: BoxDecoration(color: scheme.primary, shape: BoxShape.circle)),
+          child: DecoratedBox(decoration: BoxDecoration(color: HistoryRailMetrics.blue, shape: BoxShape.circle)),
         ),
       ],
     );
@@ -233,17 +242,16 @@ class _Pill extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final scheme = Theme.of(context).colorScheme;
     final radius = BorderRadius.circular(HistoryRailMetrics.pillWidth / 2);
     return Stack(
       children: [
-        Positioned.fill(child: DecoratedBox(decoration: BoxDecoration(color: scheme.outlineVariant, borderRadius: radius))),
+        Positioned.fill(child: DecoratedBox(decoration: BoxDecoration(color: HistoryRailMetrics.pillTrack, borderRadius: radius))),
         Positioned(
           left: 0,
           right: 0,
           top: (HistoryRailMetrics.pillHeight - HistoryRailMetrics.pillThumb) * fraction,
           height: HistoryRailMetrics.pillThumb,
-          child: DecoratedBox(decoration: BoxDecoration(color: scheme.primary, borderRadius: radius)),
+          child: DecoratedBox(decoration: BoxDecoration(color: HistoryRailMetrics.blue, borderRadius: radius)),
         ),
       ],
     );
@@ -261,12 +269,11 @@ class _RailBubble extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
-    final scheme = theme.colorScheme;
     return Container(
-      constraints: const BoxConstraints(maxWidth: 220),
+      constraints: const BoxConstraints(maxWidth: 240),
       padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
       decoration: BoxDecoration(
-        color: scheme.surface,
+        color: const Color(0xffffffff),
         borderRadius: BorderRadius.circular(16),
         boxShadow: [BoxShadow(color: Colors.black.withValues(alpha: 0.12), blurRadius: 20, offset: const Offset(0, 6))],
       ),
@@ -279,17 +286,17 @@ class _RailBubble extends StatelessWidget {
             children: [
               Container(
                 padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 2),
-                decoration: BoxDecoration(color: scheme.primaryContainer, borderRadius: BorderRadius.circular(11)),
+                decoration: BoxDecoration(color: const Color(0xffe9f0ff), borderRadius: BorderRadius.circular(11)),
                 child: Text(
                   'Q${index + 1} / $total',
                   style: theme.textTheme.labelLarge?.copyWith(
-                    color: scheme.onPrimaryContainer,
+                    color: HistoryRailMetrics.blue,
                     fontWeight: FontWeight.w700,
                   ),
                 ),
               ),
               const SizedBox(width: 8),
-              Text('松手定位', style: theme.textTheme.labelMedium?.copyWith(color: scheme.onSurfaceVariant)),
+              Text('松手定位', style: theme.textTheme.labelMedium?.copyWith(color: const Color(0xff9aa0a8))),
             ],
           ),
           const SizedBox(height: 4),
@@ -297,7 +304,7 @@ class _RailBubble extends StatelessWidget {
             title,
             maxLines: 1,
             overflow: TextOverflow.ellipsis,
-            style: theme.textTheme.bodyMedium?.copyWith(fontWeight: FontWeight.w600),
+            style: theme.textTheme.bodyMedium?.copyWith(fontWeight: FontWeight.w600, color: const Color(0xff1a1d21)),
           ),
         ],
       ),
