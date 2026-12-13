@@ -52,13 +52,12 @@ jobs:
           echo "ANDROID_NDK_HOME=$ndk" >> "$GITHUB_ENV"
           echo "NDK ready: $ndk"
 
-      - name: Signing key
+      - name: Signing key (fixed)
         run: |
           set -euo pipefail
-          keytool -genkeypair -v -keystore "$RUNNER_TEMP/rail.jks" -alias rail \
-            -keyalg RSA -keysize 2048 -validity 10000 \
-            -storepass railpass123 -keypass railpass123 \
-            -dname "CN=DSH Rail,O=Rail,C=CN"
+          # 固定 keystore：每次构建签名一致，新版能直接覆盖安装、不清数据。
+          cp tooling/rail-signing.jks "$RUNNER_TEMP/rail.jks"
+          keytool -list -v -keystore "$RUNNER_TEMP/rail.jks" -storepass railpass123 2>/dev/null | grep SHA256 | head -1
           cat > app/android/key.properties <<EOF
           storeFile=$RUNNER_TEMP/rail.jks
           storePassword=railpass123
