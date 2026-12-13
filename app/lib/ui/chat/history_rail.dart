@@ -12,6 +12,14 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../state/chat_reveal.dart';
 import '../../state/chat_state.dart';
 
+/// 聊天列表把滚动进度(0 顶部 / 1 底部)写到这里,滑轨收起态的蓝条据此跟随。
+/// 用普通 Map 而不是 Riverpod provider:chat_screen 的 ScrollNotification 回调是
+/// 一个闭包,写这里最直接,不需要跨 widget 树建立 provider 依赖。
+final Map<String, ValueNotifier<double>> _scrollProgress = {};
+
+ValueNotifier<double> railScrollProgress(String sessionId) =>
+    _scrollProgress.putIfAbsent(sessionId, () => ValueNotifier<double>(1));
+
 /// 对话页右缘的历史滑轨。平时是一枚小玻璃胶囊;按下即变形为圆头长轨,
 /// 拖动在我发的消息之间选一条,松手把那条提示顶到对话顶部。
 ///
@@ -143,65 +151,71 @@ class _HistoryRailState extends ConsumerState<HistoryRail> {
         if (item is UserChatItem && item.sourceKind == 'user') item,
     ];
     if (nodes.isEmpty) return const SizedBox.shrink();
-    final count = nodes.length;
-    final shown = _liveIndex ?? _selected ?? count - 1;
-    final index = shown.clamp(0, count - 1);
 
     return LayoutBuilder(
       builder: (context, constraints) {
-        final height = constraints.maxHeight;
-        final cy = height * HistoryRailMetrics.centerFraction;
+        final cy = constraints.maxHeight * HistoryRailMetrics.centerFraction;
         _cy = cy;
-        final railTop = cy - HistoryRailMetrics.railHeight / 2;
-        return Stack(
-          children: [
-            // 变形中的轨道:按下即展开,松手收回。尺寸/圆角一起插值,端帽首尾相接。
-            // 必须 Positioned 到右缘:Stack 里非定位的子节点会跑到左上角。
-            Positioned(
-              key: _axisKey,
-              right: 16,
-              top: cy - (_dragging ? HistoryRailMetrics.railHeight : HistoryRailMetrics.capHeight) / 2,
-              child: AnimatedContainer(
-                duration: HistoryRailMetrics.morph,
-                curve: Curves.easeOut,
-                width: _dragging ? HistoryRailMetrics.railWidth : HistoryRailMetrics.capWidth,
-                height: _dragging ? HistoryRailMetrics.railHeight : HistoryRailMetrics.capHeight,
-                alignment: Alignment.center,
-                child: _Rail(
-                  count: count,
-                  fraction: _drag,
-                  dragging: _dragging,
-                  liveIndex: _liveIndex,
+        return ValueListenableBuilder<double>(
+          valueListenable: railScrollProgress(widget.sessionId),
+          builder: (context, progress, _) {
+            final count = nodes.length;
+            final shown = _liveIndex ?? _selected ?? count - 1;
+            final index = shown.clamp(0, count - 1);
+            // 收起态蓝条跟着对话滚动;拖动时用手指位置。
+            final fraction = _dragging ? (_drag ?? 0) : progress;
+            final railTop = cy - HistoryRailMetrics.railHeight / 2;
+            return Stack(
+              children: [
+                // 变形中的轨道:按下即展开,松手收回。尺寸/圆角一起插值,端帽首尾相接。
+                // 必须 Positioned 到右缘:Stack 里非定位的子节点会跑到左上角。
+                Positioned(
+                  key: _axisKey,
+                  right: 16,
+                  top: cy - (_dragging ? HistoryRailMetrics.railHeight : HistoryRailMetrics.capHeight) / 2,
+                  child: AnimatedContainer(
+                    duration: HistoryRailMetrics.morph,
+                    curve: Curves.easeOut,
+                    width: _dragging ? HistoryRailMetrics.railWidth : HistoryRailMetrics.capWidth,
+                    height: _dragging ? HistoryRailMetrics.railHeight : HistoryRailMetrics.capHeight,
+                    alignment: Alignment.center,
+                    child: _Rail(
+                      count: count,
+                      fraction: fraction,
+                      dragging: _dragging,
+                      liveIndex: _liveIndex,
+                    ),
+                  ),
                 ),
-              ),
-            ),
-            // 气泡:拖动时显示,中心跟着滑钮。
-            if (_dragging && _liveIndex != null)
-              Positioned(
-                right: 44,
-                top: railTop + 12 + (HistoryRailMetrics.railHeight - 24) * (_drag ?? 0) - 45,
-                child: IgnorePointer(
-                  child: _Bubble(index: index, total: count, title: _title(nodes[index])),
+                // 气泡:拖动时显示,中心跟着滑钮。
+                if (_dragging && _liveIndex != null)
+                  Positioned(
+                    right: 44,
+                    top: railTop + 12 + (HistoryRailMetrics.railHeight - 24) * (_drag ?? 0) - 45,
+                    child: IgnorePointer(
+                      child: _Bubble(index: index, total: count, title: _title(nodes[index])),
+                    ),
+                  ),
+                // 触摸热区:始终在 71.2%,按下/拖动/松手都在这里。
+                // 必须用 Listener 的原始指针事件:GestureDetector 的 onPan 走手势竞技,
+                // 按住展开会被别的手势判赢而 onPanCancel,表现为"闪一下就收回"。
+                Positioned(
+                  right: 4,
+                  top: cy - HistoryRailMetrics.hotHeight / 2,
+                  width: HistoryRailMetrics.hotWidth,
+                  height: HistoryRailMetrics.hotHeight,
+                  child: Listener(
+                    behavior: HitTestBehavior.opaque,
+                    onPointerDown: (e) => _begin(e.position, nodes),
+                    onPointerMove: (e) => _move(e.position, nodes),
+                    onPointerUp: (e) => _end(nodes),
+                    onPointerCancel: (e) => _end(nodes),
+                    child: const SizedBox.expand(),
+                  ),
                 ),
-              ),
-            // 触摸热区:始终在 71.2%,按下/拖动/松手都在这里。
-            // 必须用 Listener 的原始指针事件:GestureDetector 的 onPan 走手势竞技,
-            // 按住展开会被别的手势判赢而 onPanCancel,表现为"闪一下就收回"。
-            Positioned(
-              right: 4,
-              top: cy - HistoryRailMetrics.hotHeight / 2,
-              width: HistoryRailMetrics.hotWidth,
-              height: HistoryRailMetrics.hotHeight,
-              child: Listener(
-                behavior: HitTestBehavior.opaque,
-                onPointerDown: (e) => _begin(e.position, nodes),
-                onPointerMove: (e) => _move(e.position, nodes),
-                onPointerUp: (e) => _end(nodes),
-                onPointerCancel: (e) => _end(nodes),
-                child: const SizedBox.expand(),
-              ),
-            ),
-          ],
+              ],
+            );
+          },
         );
       },
     );
