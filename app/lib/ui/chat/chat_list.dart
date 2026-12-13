@@ -71,7 +71,7 @@ import 'widgets/user_bubble.dart';
 part 'chat_list_landing.dart';
 
 /// Sends [text] with [images] in conversation [sessionId] (a fork just made).
-typedef ResendPrompt = Future<void> Function(String sessionId, String text, List<DraftAttachment> images, {bool send});
+typedef ResendPrompt = Future<void> Function(String sessionId, String text, List<DraftAttachment> images);
 
 /// 消息列表:最新在底部,流式时跟随,用户上翻后不打扰。
 ///
@@ -112,9 +112,13 @@ class ChatList extends ConsumerStatefulWidget {
     this.onToast,
     this.onSwitchModel,
     this.toTop,
+    this.onVisiblePrompt,
   });
 
   final String sessionId;
+
+  /// 当前视口顶部位于"第几条我发的消息"(0..1),喂给历史滑轨。
+  final ValueChanged<double>? onVisiblePrompt;
 
   /// Where the status bar's tap arrives (iOS).
   final StatusBarTop? toTop;
@@ -145,8 +149,8 @@ class ChatList extends ConsumerStatefulWidget {
 
   /// 「重新回答」: called once the fork that ends just before the last prompt
   /// is open and selected, with that prompt's text and images; the screen
-  /// sends them there (and puts them back into the composer if that fails,
-  /// or straight away when [send] is false). Null leaves the action out.
+  /// sends them there (and puts them back into the composer if that fails).
+  /// Null leaves the action out.
   final ResendPrompt? onResend;
 
   /// 「引用」 on a reply (all of it, or a passage picked in 「选择文字」); the
@@ -166,9 +170,6 @@ class ChatList extends ConsumerStatefulWidget {
 }
 
 class _ChatListState extends ConsumerState<ChatList> with TickerProviderStateMixin, _Landing {
-  /// A failed turn is being run again (see [_noticeAction]).
-  bool _rerunning = false;
-
   @override
   late final _scroll = _TopBoundedScrollController(_leadingBoundary, _prependCorrection);
   @override
@@ -704,6 +705,37 @@ class _ChatListState extends ConsumerState<ChatList> with TickerProviderStateMix
       _newCount.value = 0;
     }
     _maybeLoadOlder(metrics);
+    _reportVisiblePrompt(metrics);
+  }
+
+  /// 数出视口顶部是第几条"我发的消息",回调 0..1 给历史滑轨。
+  /// 按消息序号而非像素百分比,长消息/短消息都各占一格。
+  void _reportVisiblePrompt(ScrollMetrics metrics) {
+    final cb = widget.onVisiblePrompt;
+    if (cb == null) return;
+    int prompts = 0;
+    for (final row in _rows) {
+      if (row is UserRow && row.item.sourceKind == 'user') prompts++;
+    }
+    if (prompts <= 0) return;
+    final sliver = _centerKey.currentContext?.findRenderObject();
+    if (sliver is! RenderSliverMultiBoxAdaptor) return;
+    // 视口顶部在 sliver 坐标里的位置。
+    final top = sliver.constraints.scrollOffset;
+    // 已布局的 forward 行按 offset 递增;找第一个 offset > 视口顶部的行,
+    // 它前一条就是当前顶部消息。
+    int seen = 0;
+    int topRow = 0;
+    for (final row in _laidOutForwardRows(_rows, _split)) {
+      if (row.offset > top) break;
+      final at = _index[row.key];
+      if (at != null) topRow = at;
+    }
+    for (var i = 0; i <= topRow.clamp(0, _rows.length - 1); i++) {
+      final r = _rows[i];
+      if (r is UserRow && r.item.sourceKind == 'user') seen++;
+    }
+    cb((seen / prompts).clamp(0.0, 1.0));
   }
 
   void _maybeLoadOlder(ScrollMetrics metrics) {
@@ -1593,7 +1625,7 @@ class _ChatListState extends ConsumerState<ChatList> with TickerProviderStateMix
     return DshUiScope(
       sessionId: widget.sessionId,
       messageId: item.id,
-      state: !item.text.contains('dsh-ui') && !item.text.contains('dsh-app') && !item.text.contains('{')
+      state: !item.text.contains('dsh-ui') && !item.text.contains('{')
           ? DshUiState.expired
           : dshUiStateFor(
               items: s.items,
@@ -1679,12 +1711,6 @@ class _ChatListState extends ConsumerState<ChatList> with TickerProviderStateMix
       if (outcome == null || !current()) return;
       await _recordVersion(host, prompt, outcome);
       if (!current()) return;
-      // Prompts the fork may have inherited would go out with this one.
-      if (outcome.queueStateUnknown) {
-        _openFork(outcome, messenger, appL10n.chatRegenerateQueueUnknown);
-        unawaited(resend(outcome.sessionId, withoutAppNotes(prompt.text), images, send: false));
-        return;
-      }
       _openFork(outcome, messenger, appL10n.chatRegeneratedInNewChat);
       unawaited(resend(outcome.sessionId, prompt.text, images));
     } finally {
@@ -1736,7 +1762,7 @@ class _ChatListState extends ConsumerState<ChatList> with TickerProviderStateMix
     unawaited(ref.read(sessionsProvider.notifier).refresh());
     current.select(outcome.sessionId);
     final left = outcome.leftQueued;
-    final text = outcome.queueStateUnknown || left == 0 ? message : appL10n.chatForkQueuedLeft(message, left);
+    final text = left == 0 ? message : appL10n.chatForkQueuedLeft(message, left);
     void back() => current.select(source);
     if (widget.onToast case final toast?) {
       toast(text, actionLabel: appL10n.chatReturnToOriginal, onAction: back);
@@ -1786,24 +1812,6 @@ class _ChatListState extends ConsumerState<ChatList> with TickerProviderStateMix
       return widget.onSwitchModel == null ? null : (label: appL10n.chatSwitchModel, onPressed: _switchModel);
     }
     if (s.pending.isNotEmpty) return null;
-    // DSH 0.3 主机能把它点名的这一轮原地再跑一次,不多发一条消息。
-    if (s.conversationContinuation == notice.seq) {
-      final chat = ref.read(chatProvider(widget.sessionId).notifier);
-      final retry = notice.kind == 'error';
-      // The label turns to say it is on its way; the Host's next frame takes
-      // the notice's button away once the turn runs again.
-      return (
-        label: _rerunning
-            ? (retry ? appL10n.chatRetrying : appL10n.chatContinuing)
-            : (retry ? appL10n.commonRetry : appL10n.commonContinue),
-        onPressed: () async {
-          if (_rerunning) return;
-          setState(() => _rerunning = true);
-          await chat.continueFailedTurn();
-          if (mounted) setState(() => _rerunning = false);
-        },
-      );
-    }
     final turn = s.turns.where((turn) => turn.endSeq == notice.seq).firstOrNull;
     if (turn == null) return null;
     UserChatItem? prompt;
