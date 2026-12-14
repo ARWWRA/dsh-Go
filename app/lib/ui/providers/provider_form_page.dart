@@ -44,8 +44,37 @@ ProviderModelSpec _withModelDefaults(ProviderModelSpec spec) => ProviderModelSpe
       : {...spec.extra, 'reasoningEfforts': _newModelEfforts},
 );
 
-/// Protocol choices, in the adapter's order. 「兼容」 lives in the field label
-/// so all three labels fit one capsule without shrinking.
+/// 发现来的模型名若已带「· 供应商」就照旧;否则按 id 前缀补上。
+/// 网关把供应商放在 `owned_by`,而引擎的模型发现只透传 id/name/context/maxTokens,
+/// 所以用 id 的命名空间前缀(如 `workbuddy/…` 的 `workbuddy`)当供应商。
+/// 标签写法从同一前缀的已有模型学(`workbuddy` → `WorkBuddy`),学不到就用前缀本身。
+ProviderModelSpec _withSupplier(ProviderModelSpec spec, List<ProviderModelSpec> existing) {
+  final name = spec.name?.trim();
+  if (name == null || name.isEmpty || name.contains('·')) return spec;
+  final slash = spec.id.indexOf('/');
+  if (slash <= 0) return spec;
+  final prefix = spec.id.substring(0, slash);
+  String? label;
+  for (final model in existing) {
+    final other = model.name ?? '';
+    if (!other.contains('·') || !model.id.startsWith('$prefix/')) continue;
+    final suffix = other.split('·').last.trim();
+    if (suffix.isNotEmpty) {
+      label = suffix;
+      break;
+    }
+  }
+  return ProviderModelSpec(
+    id: spec.id,
+    name: '$name · ${label ?? prefix}',
+    contextWindow: spec.contextWindow,
+    maxTokens: spec.maxTokens,
+    input: spec.input,
+    extra: spec.extra,
+  );
+}
+
+/// 协议的选择顺序(与适配层一致)。「兼容」放在字段标签里,三个标签才都塞得下。
 const _protocols = [
   PillSegment(ProviderApi.openaiCompletions, 'OpenAI'),
   PillSegment(ProviderApi.anthropicMessages, 'Anthropic'),
@@ -278,7 +307,10 @@ class _ProviderFormPageState extends ConsumerState<ProviderFormPage> with FieldP
       final picked = await showModelPicker(context, candidates: result.models, added: {for (final m in _models) m.id});
       if (picked == null || picked.isEmpty || !isCurrent()) return;
       setState(() {
-        _models = [..._models, for (final m in picked) _withModelDefaults(m.toSpec())];
+        _models = [
+          ..._models,
+          for (final m in picked) _withModelDefaults(_withSupplier(m.toSpec(), _models)),
+        ];
         _errors = {..._errors}..remove(_F.models);
       });
     } catch (error) {
