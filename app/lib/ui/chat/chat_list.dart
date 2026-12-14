@@ -718,18 +718,17 @@ class _ChatListState extends ConsumerState<ChatList> with TickerProviderStateMix
       if (row is UserRow && row.item.sourceKind == 'user') prompts++;
     }
     if (prompts <= 0) return;
-    final sliver = _centerKey.currentContext?.findRenderObject();
-    if (sliver is! RenderSliverMultiBoxAdaptor) return;
-    // 视口顶部在 sliver 坐标里的位置。
-    final top = sliver.constraints.scrollOffset;
-    // 已布局的 forward 行按 offset 递增;找第一个 offset > 视口顶部的行,
-    // 它前一条就是当前顶部消息。
+    // 用每行的 viewport 偏移(getOffsetToReveal)和 metrics.pixels 比较——同一坐标系,
+    // 不受 sliver 局部坐标 / 分页加载影响。
     int seen = 0;
     int topRow = 0;
     for (final row in _laidOutForwardRows(_rows, _split)) {
-      if (row.offset > top) break;
       final at = _index[row.key];
-      if (at != null) topRow = at;
+      if (at == null) continue;
+      final viewport = RenderAbstractViewport.of(row.body);
+      if (viewport == null) continue;
+      final reveal = viewport.getOffsetToReveal(row.body, 0.0);
+      if (reveal.offset <= metrics.pixels + 1) topRow = at;
     }
     for (var i = 0; i <= topRow.clamp(0, _rows.length - 1); i++) {
       final r = _rows[i];
