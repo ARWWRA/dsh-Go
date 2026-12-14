@@ -50,7 +50,7 @@ ProviderModelSpec _withModelDefaults(ProviderModelSpec spec) => ProviderModelSpe
 /// 标签写法从同一前缀的已有模型学(`workbuddy` → `WorkBuddy`),学不到就用前缀本身。
 ProviderModelSpec _withSupplier(ProviderModelSpec spec, List<ProviderModelSpec> existing) {
   final name = spec.name?.trim();
-  if (name == null || name.isEmpty || name.contains('·')) return spec;
+  if (name == null || name.isEmpty) return spec;
   final slash = spec.id.indexOf('/');
   if (slash <= 0) return spec;
   final prefix = spec.id.substring(0, slash);
@@ -64,15 +64,25 @@ ProviderModelSpec _withSupplier(ProviderModelSpec spec, List<ProviderModelSpec> 
       break;
     }
   }
-  return ProviderModelSpec(
-    id: spec.id,
-    name: '$name · ${label ?? prefix}',
-    contextWindow: spec.contextWindow,
-    maxTokens: spec.maxTokens,
-    input: spec.input,
-    extra: spec.extra,
-  );
+  final supplier = label ?? prefix;
+  // 网关对部分模型把倍率写进 label(`deepseek-v4.1-flash · x0.18`):那不是供应商,
+  // 换成学到的供应商名;其余已有后缀的照旧,不覆盖用户自己的写法。
+  if (name.contains('·')) {
+    final split = name.split('·');
+    if (!RegExp(r'^[xX]?\d').hasMatch(split.last.trim())) return spec;
+    return _renamed(spec, '${split.first.trim()} · $supplier');
+  }
+  return _renamed(spec, '$name · $supplier');
 }
+
+ProviderModelSpec _renamed(ProviderModelSpec spec, String name) => ProviderModelSpec(
+  id: spec.id,
+  name: name,
+  contextWindow: spec.contextWindow,
+  maxTokens: spec.maxTokens,
+  input: spec.input,
+  extra: spec.extra,
+);
 
 /// 协议的选择顺序(与适配层一致)。「兼容」放在字段标签里,三个标签才都塞得下。
 const _protocols = [
