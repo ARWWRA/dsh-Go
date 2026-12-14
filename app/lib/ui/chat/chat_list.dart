@@ -734,12 +734,15 @@ class _ChatListState extends ConsumerState<ChatList> with TickerProviderStateMix
     }
     if (anchors.isEmpty) return;
     // 在相邻两个锚点之间插值:滚多少动多少,跨过一条消息也不会突变。
+    // 锚点只覆盖已布局的行,端点外按平均行距外推,免得到不了顶/底就提前卡住。
     final pixels = metrics.pixels;
-    double value;
-    if (pixels <= anchors.first.offset) {
-      value = 0;
-    } else if (pixels >= anchors.last.offset) {
-      value = 1;
+    final a0 = anchors.first, aN = anchors.last;
+    final gap = aN.ordinal == a0.ordinal ? 0.0 : (aN.offset - a0.offset) / (aN.ordinal - a0.ordinal);
+    double ordinalAt;
+    if (pixels <= a0.offset) {
+      ordinalAt = a0.ordinal + (gap <= 0 ? 0 : (pixels - a0.offset) / gap);
+    } else if (pixels >= aN.offset) {
+      ordinalAt = aN.ordinal + (gap <= 0 ? 0 : (pixels - aN.offset) / gap);
     } else {
       var k = 0;
       while (k + 1 < anchors.length && anchors[k + 1].offset <= pixels) {
@@ -748,8 +751,9 @@ class _ChatListState extends ConsumerState<ChatList> with TickerProviderStateMix
       final a = anchors[k], b = anchors[k + 1];
       final span = b.offset - a.offset;
       final within = span <= 0 ? 0.0 : ((pixels - a.offset) / span).clamp(0.0, 1.0);
-      value = ((a.ordinal - 1) + within) / (prompts > 1 ? prompts - 1 : 1);
+      ordinalAt = a.ordinal + within;
     }
+    final value = (ordinalAt - 1) / (prompts > 1 ? prompts - 1 : 1);
     cb(value.clamp(0.0, 1.0));
   }
 
