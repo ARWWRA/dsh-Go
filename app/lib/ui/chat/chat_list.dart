@@ -718,23 +718,39 @@ class _ChatListState extends ConsumerState<ChatList> with TickerProviderStateMix
       if (row is UserRow && row.item.sourceKind == 'user') prompts++;
     }
     if (prompts <= 0) return;
-    // 用每行的 viewport 偏移(getOffsetToReveal)和 metrics.pixels 比较——同一坐标系,
-    // 不受 sliver 局部坐标 / 分页加载影响。
-    int seen = 0;
-    int topRow = 0;
-    for (final row in _laidOutForwardRows(_rows, _split)) {
-      final at = _index[row.key];
-      if (at == null) continue;
-      final viewport = RenderAbstractViewport.of(row.body);
+    // 一次拿到已布局行的 body,再按 _rows 顺序给"我发的消息"编序号。
+    final bodies = <String, RenderBox>{for (final row in _laidOutForwardRows(_rows, _split)) row.key: row.body};
+    if (bodies.isEmpty) return;
+    final anchors = <({int ordinal, double offset})>[];
+    var ordinal = 0;
+    for (final row in _rows) {
+      if (row is! UserRow || row.item.sourceKind != 'user') continue;
+      ordinal++;
+      final body = bodies[row.key];
+      if (body == null) continue;
+      final viewport = RenderAbstractViewport.of(body);
       if (viewport == null) continue;
-      final reveal = viewport.getOffsetToReveal(row.body, 0.0);
-      if (reveal.offset <= metrics.pixels + 1) topRow = at;
+      anchors.add((ordinal: ordinal, offset: viewport.getOffsetToReveal(body, 0.0).offset));
     }
-    for (var i = 0; i <= topRow.clamp(0, _rows.length - 1); i++) {
-      final r = _rows[i];
-      if (r is UserRow && r.item.sourceKind == 'user') seen++;
+    if (anchors.isEmpty) return;
+    // 在相邻两个锚点之间插值:滚多少动多少,跨过一条消息也不会突变。
+    final pixels = metrics.pixels;
+    double value;
+    if (pixels <= anchors.first.offset) {
+      value = 0;
+    } else if (pixels >= anchors.last.offset) {
+      value = 1;
+    } else {
+      var k = 0;
+      while (k + 1 < anchors.length && anchors[k + 1].offset <= pixels) {
+        k++;
+      }
+      final a = anchors[k], b = anchors[k + 1];
+      final span = b.offset - a.offset;
+      final within = span <= 0 ? 0.0 : ((pixels - a.offset) / span).clamp(0.0, 1.0);
+      value = ((a.ordinal - 1) + within) / (prompts > 1 ? prompts - 1 : 1);
     }
-    cb((seen / prompts).clamp(0.0, 1.0));
+    cb(value.clamp(0.0, 1.0));
   }
 
   void _maybeLoadOlder(ScrollMetrics metrics) {
