@@ -173,22 +173,28 @@ class _HistoryRailState extends ConsumerState<HistoryRail> {
               children: [
                 // 变形中的轨道:按下即展开,松手收回。尺寸/圆角一起插值,端帽首尾相接。
                 // 必须 Positioned 到右缘:Stack 里非定位的子节点会跑到左上角。
+                // 外层固定成展开态尺寸并居中,两态共用同一条轴心和同一个中心点:
+                // 收起态比长轨窄,直接贴右缘会偏右 6.5dp,纵向也会随高度变化跳动。
                 Positioned(
                   key: _axisKey,
                   right: 16,
-                  top: cy - (_dragging ? HistoryRailMetrics.railHeight : HistoryRailMetrics.capHeight) / 2,
-                  child: AnimatedContainer(
-                    duration: HistoryRailMetrics.morph,
-                    curve: Curves.easeOut,
-                    width: _dragging ? HistoryRailMetrics.railWidth : HistoryRailMetrics.capWidth,
-                    height: _dragging ? HistoryRailMetrics.railHeight : HistoryRailMetrics.capHeight,
-                    alignment: Alignment.center,
-                    child: _Rail(
-                      count: count,
-                      fraction: fraction,
-                      pillFraction: pillFraction,
-                      dragging: _dragging,
-                      liveIndex: _liveIndex,
+                  top: cy - HistoryRailMetrics.railHeight / 2,
+                  width: HistoryRailMetrics.railWidth,
+                  height: HistoryRailMetrics.railHeight,
+                  child: Center(
+                    child: AnimatedContainer(
+                      duration: HistoryRailMetrics.morph,
+                      curve: Curves.easeOut,
+                      width: _dragging ? HistoryRailMetrics.railWidth : HistoryRailMetrics.capWidth,
+                      height: _dragging ? HistoryRailMetrics.railHeight : HistoryRailMetrics.capHeight,
+                      alignment: Alignment.center,
+                      child: _Rail(
+                        count: count,
+                        fraction: fraction,
+                        pillFraction: pillFraction,
+                        dragging: _dragging,
+                        liveIndex: _liveIndex,
+                      ),
                     ),
                   ),
                 ),
@@ -205,7 +211,8 @@ class _HistoryRailState extends ConsumerState<HistoryRail> {
                 // 必须用 Listener 的原始指针事件:GestureDetector 的 onPan 走手势竞技,
                 // 按住展开会被别的手势判赢而 onPanCancel,表现为"闪一下就收回"。
                 Positioned(
-                  right: 4,
+                  // 热区中心对准轨道轴心(距右缘 16+railWidth/2 = 26),不贴死右缘。
+                  right: 16 + HistoryRailMetrics.railWidth / 2 - HistoryRailMetrics.hotWidth / 2,
                   top: cy - HistoryRailMetrics.hotHeight / 2,
                   width: HistoryRailMetrics.hotWidth,
                   height: HistoryRailMetrics.hotHeight,
