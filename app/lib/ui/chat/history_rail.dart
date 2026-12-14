@@ -141,7 +141,7 @@ class _HistoryRailState extends ConsumerState<HistoryRail> {
   bool _dragging = false;
   bool _moved = false;
   double _startY = 0;
-  double _cy = 0; // layout 给的轨道中心纵坐标,事件里直接复用
+  double _pressFrac = 0; // 按下那一刻的滑钮比例,拖动按位移量累加
   final _axisKey = GlobalKey();
 
   @override
@@ -156,7 +156,6 @@ class _HistoryRailState extends ConsumerState<HistoryRail> {
     return LayoutBuilder(
       builder: (context, constraints) {
         final cy = constraints.maxHeight * HistoryRailMetrics.centerFraction;
-        _cy = cy;
         return ValueListenableBuilder<double>(
           valueListenable: railScrollProgress(widget.sessionId),
           builder: (context, progress, _) {
@@ -233,57 +232,34 @@ class _HistoryRailState extends ConsumerState<HistoryRail> {
     );
   }
 
-  /// 按长轨几何算题号(稳定,不因展开补间跳号)。globalY 为屏幕坐标。
-  int _longIndex(double globalY, int count) {
-    final box = _axisKey.currentContext?.findRenderObject() as RenderBox?;
-    final centerScreen = box != null && box.hasSize
-        ? box.localToGlobal(Offset(box.size.width / 2, box.size.height / 2)).dy
-        : globalY;
-    const longH = HistoryRailMetrics.railHeight;
-    final top = centerScreen - longH / 2 + HistoryRailMetrics.inset;
-    final span = longH - 2 * HistoryRailMetrics.inset;
-    final f = (globalY - top) / span;
-    return (f.clamp(0.0, 1.0) * (count - 1)).round().clamp(0, count - 1);
-  }
-
-  /// 滑钮比例:按手指相对轨道中心的位置。globalY 是屏幕坐标,_cy 是轨道中心在
-  /// 这个 widget 局部坐标里的位置——两者差一个固定偏移,由首个 onPanDown 标定。
-  double _fraction(double globalY, double cy) {
-    final box = _axisKey.currentContext?.findRenderObject() as RenderBox?;
-    // 轨道中心的屏幕纵坐标:用带 key 的占位盒 localToGlobal 得到,避免硬编码偏移。
-    double centerScreen;
-    if (box != null && box.hasSize) {
-      centerScreen = box.localToGlobal(Offset(box.size.width / 2, box.size.height / 2)).dy;
-    } else {
-      centerScreen = cy;
-    }
-    final h = _dragging ? HistoryRailMetrics.railHeight : HistoryRailMetrics.capHeight;
-    final top = centerScreen - h / 2 + HistoryRailMetrics.inset;
-    final span = h - 2 * HistoryRailMetrics.inset;
-    return ((globalY - top) / span).clamp(0.0, 1.0);
-  }
-
+  /// 按下时滑钮停在它现在的位置(收起态就是滚动进度),之后只跟手指的位移量。
+  /// 早先是按手指的绝对纵坐标定位,而胶囊在屏幕上居中,于是一按下去滑钮就从
+  /// 当前位置瞬移到轨道中点,看起来像"一碰就乱跳"。
   void _begin(Offset global, List<UserChatItem> nodes) {
+    final count = nodes.length;
+    final start = railScrollProgress(widget.sessionId).value.clamp(0.0, 1.0);
+    _pressFrac = start;
     setState(() {
       _dragging = true;
       _moved = false;
       _startY = global.dy;
+      _liveFrac = start;
+      _drag = start;
+      _liveIndex = count <= 1 ? 0 : (start * (count - 1)).round().clamp(0, count - 1);
     });
-    _updateFrom(global, nodes);
   }
 
   void _move(Offset global, List<UserChatItem> nodes) {
     if (!_dragging) return;
-    if ((global.dy - _startY).abs() > 4) _moved = true;
-    _updateFrom(global, nodes);
-  }
-
-  void _updateFrom(Offset global, List<UserChatItem> nodes) {
     final count = nodes.length;
+    final dy = global.dy - _startY;
+    if (dy.abs() > 4) _moved = true;
+    final span = HistoryRailMetrics.railHeight - 2 * HistoryRailMetrics.inset;
+    final next = (_pressFrac + dy / span).clamp(0.0, 1.0);
     setState(() {
-      _liveFrac = _fraction(global.dy, _cy);
-      _liveIndex = count <= 1 ? 0 : _longIndex(global.dy, count);
-      _drag = _liveFrac;
+      _liveFrac = next;
+      _drag = next;
+      _liveIndex = count <= 1 ? 0 : (next * (count - 1)).round().clamp(0, count - 1);
     });
   }
 
