@@ -238,6 +238,7 @@ class DshGoAction {
     this.effects = const [],
     this.ready = true,
     this.requires = const [],
+    this.inline = false,
   });
 
   static DshGoAction? fromJson(Object? json) {
@@ -252,6 +253,7 @@ class DshGoAction {
       effects: _effects(map['effect']),
       ready: asBool(map['ready']) ?? true,
       requires: asStringList(map['requires']),
+      inline: asBool(map['inline']) ?? false,
     );
   }
 
@@ -267,6 +269,10 @@ class DshGoAction {
 
   /// Has a static effect or a handler on the Host.
   final bool ready;
+
+  /// `message.actions` only: draw this one under the user's own bubble as a
+  /// row button, in addition to the long-press menu.
+  final bool inline;
 }
 
 /// A status line above the composer (`composer.strip`).
