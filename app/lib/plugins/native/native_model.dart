@@ -187,6 +187,7 @@ class NativeAction {
     required this.label,
     this.icon,
     this.effects = const [],
+    this.inline = false,
   });
 
   final String package;
@@ -200,6 +201,9 @@ class NativeAction {
   /// Static effects: the app runs them on a tap and never invokes.
   final List<Map<String, Object?>> effects;
 
+  /// `message.actions` only: also draw it under the user's own bubble.
+  final bool inline;
+
   @override
   bool operator ==(Object other) =>
       other is NativeAction &&
@@ -208,10 +212,11 @@ class NativeAction {
       other.id == id &&
       other.label == label &&
       other.icon == icon &&
+      other.inline == inline &&
       listEquals(other.effects.map((e) => '$e').toList(), effects.map((e) => '$e').toList());
 
   @override
-  int get hashCode => Object.hash(package, surface, id, label, icon);
+  int get hashCode => Object.hash(package, surface, id, label, icon, inline);
 }
 
 /// A status line a plugin keeps above the composer.
@@ -496,6 +501,7 @@ NativePlugin _plugin(DshGoPlugin p, Set<String> features) {
           label: label,
           icon: nativeIcon(a.icon),
           effects: a.effects,
+          inline: a.inline,
         ),
   ];
 
