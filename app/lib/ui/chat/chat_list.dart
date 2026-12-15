@@ -1795,6 +1795,54 @@ class _ChatListState extends ConsumerState<ChatList> with TickerProviderStateMix
     }
   }
 
+  /// 「连文件回滚」：网页版 rollback + 还原该轮文本文件。
+  /// 文件还原能力在引擎侧（插件路由 /api/dsh-go-rewind/rewind），这里只发一次 rpc，
+  /// 由它先还原文件、再分叉，然后我们切到新分支。
+  Future<void> _rollbackWithFiles(UserChatItem item) async {
+    if (_forkingId != null || _regeneratingId != null) return;
+    final messenger = ScaffoldMessenger.maybeOf(context);
+    final host = ref.read(activeHostProvider);
+    final selected = ref.read(currentSessionProvider.notifier).selectionRevision;
+    final client = ref.read(activeConnectionProvider).value?.client;
+    if (client == null) return;
+    bool current() =>
+        mounted &&
+        ref.read(activeHostProvider) == host &&
+        ref.read(currentSessionProvider.notifier).selectionRevision == selected &&
+        identical(ref.read(activeConnectionProvider).value?.client, client);
+    _clearBuiltRows(() => _forkingId = 'rewind-files:${item.seq}');
+    try {
+      final raw = await client.rpc.call('dsh-go-rewind/rewind', {
+        'sessionId': widget.sessionId,
+        'seq': item.seq,
+        'action': 'delete',
+        'rewindFiles': true,
+      });
+      final result = raw is Map ? raw : const <String, Object?>{};
+      final childId = result['sessionId'];
+      final restored = (result['restored'] as num?)?.toInt() ?? 0;
+      if (childId is! String || childId.isEmpty || !current()) return;
+      unawaited(ref.read(sessionsProvider.notifier).refresh());
+      ref.read(currentSessionProvider.notifier).select(childId);
+      final text = restored > 0 ? '已回滚，还原了 $restored 个文件' : '已回滚，没有文件需要还原';
+      if (widget.onToast case final toast?) {
+        toast(text, actionLabel: appL10n.chatReturnToOriginal, onAction: () => ref.read(currentSessionProvider.notifier).select(widget.sessionId));
+      } else {
+        messenger?.showSnackBar(SnackBar(content: Text(text)));
+      }
+    } catch (error) {
+      if (!current()) return;
+      final text = '回滚失败：$error';
+      if (widget.onToast case final toast?) {
+        toast(text);
+      } else {
+        messenger?.showSnackBar(SnackBar(content: Text(text)));
+      }
+    } finally {
+      if (mounted) _clearBuiltRows(() => _forkingId = null);
+    }
+  }
+
   /// Switches to the fork; the toast offers the way back.
   void _openFork(ForkOutcome outcome, ScaffoldMessengerState? messenger, String message) {
     final source = widget.sessionId;
@@ -1965,6 +2013,9 @@ class _ChatListState extends ConsumerState<ChatList> with TickerProviderStateMix
           _PromptAction(label: appL10n.commonEdit, onTap: busy ? null : () => _editPrompt(item)),
           const SizedBox(width: 2),
           _PromptAction(label: appL10n.chatBranchFromHere, onTap: busy ? null : () => _rollbackPrompt(item)),
+          const SizedBox(width: 2),
+          // 网页版那套「回滚并把这一轮改过的文本文件还原」，靠引擎侧插件接口完成。
+          _PromptAction(label: '连文件回滚', onTap: busy ? null : () => _rollbackWithFiles(item)),
         ],
       ),
     );
