@@ -117,7 +117,7 @@ class ChatList extends ConsumerStatefulWidget {
 
   final String sessionId;
 
-  /// 当前视口顶部位于"第几条我发的消息"(0..1),喂给历史滑轨。
+  /// 当前滚到整页内容的第几成(0..1),喂给历史滑轨。
   final ValueChanged<double>? onVisiblePrompt;
 
   /// Where the status bar's tap arrives (iOS).
@@ -713,24 +713,19 @@ class _ChatListState extends ConsumerState<ChatList> with TickerProviderStateMix
   void _reportVisiblePrompt(ScrollMetrics metrics) {
     final cb = widget.onVisiblePrompt;
     if (cb == null) return;
-    int prompts = 0;
-    for (final row in _rows) {
-      if (row is UserRow && row.item.sourceKind == 'user') prompts++;
-    }
-    if (prompts <= 0) return;
-    // 一次拿到已布局行的 body,再按 _rows 顺序给"我发的消息"编序号。
+    // 位置按整页内容算:锚点是所有行(回复、工具卡都算),分母是行总数。
+    // 只看"我发的消息"会让长回复区里滑钮不动、跨消息才跳一格。
+    final total = _rows.length;
+    if (total <= 1) return;
     final bodies = <String, RenderBox>{for (final row in _laidOutForwardRows(_rows, _split)) row.key: row.body};
     if (bodies.isEmpty) return;
     final anchors = <({int ordinal, double offset})>[];
-    var ordinal = 0;
-    for (final row in _rows) {
-      if (row is! UserRow || row.item.sourceKind != 'user') continue;
-      ordinal++;
-      final body = bodies[row.key];
+    for (var i = 0; i < total; i++) {
+      final body = bodies[_rows[i].key];
       if (body == null) continue;
       final viewport = RenderAbstractViewport.of(body);
       if (viewport == null) continue;
-      anchors.add((ordinal: ordinal, offset: viewport.getOffsetToReveal(body, 0.0).offset));
+      anchors.add((ordinal: i + 1, offset: viewport.getOffsetToReveal(body, 0.0).offset));
     }
     if (anchors.isEmpty) return;
     // 在相邻两个锚点之间插值:滚多少动多少,跨过一条消息也不会突变。
@@ -753,7 +748,7 @@ class _ChatListState extends ConsumerState<ChatList> with TickerProviderStateMix
       final within = span <= 0 ? 0.0 : ((pixels - a.offset) / span).clamp(0.0, 1.0);
       ordinalAt = a.ordinal + within;
     }
-    final value = (ordinalAt - 1) / (prompts > 1 ? prompts - 1 : 1);
+    final value = (ordinalAt - 1) / (total - 1);
     cb(value.clamp(0.0, 1.0));
   }
 
