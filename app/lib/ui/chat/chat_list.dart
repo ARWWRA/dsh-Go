@@ -723,7 +723,8 @@ class _ChatListState extends ConsumerState<ChatList> with TickerProviderStateMix
     for (var i = 0; i < total; i++) {
       final body = bodies[_rows[i].key];
       if (body == null) continue;
-      final viewport = RenderAbstractViewport.of(body);
+      // maybeOf:行可能暂时不在任何 viewport 下,of() 会直接抛异常。
+      final viewport = RenderAbstractViewport.maybeOf(body);
       if (viewport == null) continue;
       anchors.add((ordinal: i + 1, offset: viewport.getOffsetToReveal(body, 0.0).offset));
     }
