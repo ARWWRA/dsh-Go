@@ -1769,6 +1769,31 @@ class _ChatListState extends ConsumerState<ChatList> with TickerProviderStateMix
         edited: edited,
       );
 
+  /// 「回滚」：和编辑走同一条分叉，只是不把正文放回输入框。
+  /// 原对话照旧保留，新对话截到这条之前——与网页版 rollback 的含义一致。
+  Future<void> _rollbackPrompt(UserChatItem item) async {
+    if (_forkingId != null || _regeneratingId != null) return;
+    final messenger = ScaffoldMessenger.maybeOf(context);
+    final host = ref.read(activeHostProvider);
+    final selected = ref.read(currentSessionProvider.notifier).selectionRevision;
+    final client = ref.read(activeConnectionProvider).value?.client;
+    bool current() =>
+        mounted &&
+        ref.read(activeHostProvider) == host &&
+        ref.read(currentSessionProvider.notifier).selectionRevision == selected &&
+        identical(ref.read(activeConnectionProvider).value?.client, client);
+    _clearBuiltRows(() => _forkingId = 'rollback:${item.seq}');
+    try {
+      final outcome = await ref.read(chatProvider(widget.sessionId).notifier).forkBeforePrompt(item);
+      if (outcome == null || !current()) return;
+      await _recordVersion(host, item, outcome);
+      if (!current()) return;
+      _openFork(outcome, messenger, appL10n.chatOpenedInNewChat);
+    } finally {
+      if (mounted) _clearBuiltRows(() => _forkingId = null);
+    }
+  }
+
   /// Switches to the fork; the toast offers the way back.
   void _openFork(ForkOutcome outcome, ScaffoldMessengerState? messenger, String message) {
     final source = widget.sessionId;
@@ -1910,13 +1935,37 @@ class _ChatListState extends ConsumerState<ChatList> with TickerProviderStateMix
       onTap: () => _toggleStamp(key),
       stamp: MessageStampLine(id: key, open: _stamp, label: () => formatWhen(item.time), end: true),
     );
-    if (!_hasVersions) return bubble;
+    // 我发的消息下面那排小操作，对应网页版同样位置的「编辑 / 回滚」。
+    // 只读会话（onEditPrompt 为空）不显示，免得点了没反应。
+    final withActions = widget.onEditPrompt == null
+        ? bubble
+        : Column(
+            crossAxisAlignment: CrossAxisAlignment.end,
+            children: [bubble, _promptActions(item)],
+          );
+    if (!_hasVersions) return withActions;
     return Column(
       crossAxisAlignment: CrossAxisAlignment.end,
       children: [
-        bubble,
+        withActions,
         _VersionNavigation(sessionId: widget.sessionId, seq: item.seq),
       ],
+    );
+  }
+
+  Widget _promptActions(UserChatItem item) {
+    final busy = _forkingId != null || _regeneratingId != null;
+    return Padding(
+      padding: const EdgeInsets.only(top: 2, right: 2),
+      child: Row(
+        mainAxisAlignment: MainAxisAlignment.end,
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          _PromptAction(label: appL10n.commonEdit, onTap: busy ? null : () => _editPrompt(item)),
+          const SizedBox(width: 2),
+          _PromptAction(label: appL10n.chatBranchFromHere, onTap: busy ? null : () => _rollbackPrompt(item)),
+        ],
+      ),
     );
   }
 
@@ -1973,6 +2022,30 @@ class _ChatListState extends ConsumerState<ChatList> with TickerProviderStateMix
 
 // A retry normally puts its switcher below the reply. Edits put it below
 // the question; a retry without a completed reply uses the question too.
+class _PromptAction extends StatelessWidget {
+  const _PromptAction({required this.label, required this.onTap});
+
+  final String label;
+  final VoidCallback? onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final muted = DshColors.of(context).textTertiary;
+    return InkWell(
+      onTap: onTap,
+      borderRadius: const BorderRadius.all(Radius.circular(8)),
+      child: Padding(
+        padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+        child: Text(
+          label,
+          style: theme.textTheme.bodySmall?.copyWith(color: onTap == null ? muted.withValues(alpha: 0.5) : muted),
+        ),
+      ),
+    );
+  }
+}
+
 class _VersionNavigation extends ConsumerWidget {
   const _VersionNavigation({required this.sessionId, required this.seq, this.afterReply = false});
 
