@@ -17,6 +17,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../l10n/l10n.dart';
 import '../../pets/pet_signals.dart' show petHeadroomProvider;
 import '../../plugins/native/native_surface.dart' show nativeTurnNoteProvider;
+import '../plugins/native/message_inline_actions.dart' show nativeMessageInlineActions;
 import '../../state/agents_state.dart' show hostSessionsProvider, selectConversation;
 import '../../state/app_notes.dart';
 import '../../state/artifacts.dart';
@@ -1888,12 +1889,18 @@ class _ChatListState extends ConsumerState<ChatList> with TickerProviderStateMix
       onTap: () => _toggleStamp(key),
       stamp: MessageStampLine(id: key, open: _stamp, label: () => formatWhen(item.time), end: true),
     );
-    if (!_hasVersions) return bubble;
+    final inline = nativeMessageInlineActions(context, seq: item.seq, text: withoutAppNotes(item.text));
+    if (!_hasVersions && inline.isEmpty) return bubble;
     return Column(
       crossAxisAlignment: CrossAxisAlignment.end,
       children: [
         bubble,
-        _VersionNavigation(sessionId: widget.sessionId, seq: item.seq),
+        if (inline.isNotEmpty)
+          Padding(
+            padding: const EdgeInsets.only(top: 2),
+            child: Wrap(spacing: 4, alignment: WrapAlignment.end, children: inline),
+          ),
+        if (_hasVersions) _VersionNavigation(sessionId: widget.sessionId, seq: item.seq),
       ],
     );
   }
