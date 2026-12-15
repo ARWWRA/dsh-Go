@@ -10,7 +10,7 @@ import { chars, compareSemver, isPlainObject, parseText, resolveText, toJson, tr
 const TOP_KEYS = new Set(["v", "minApp", "title", "icon", "wants", "assets", "contributes", "capabilities"]);
 const ITEM_KEYS = {
   "composer.actions": new Set(["id", "label", "icon", "effect", "requires"]),
-  "message.actions": new Set(["id", "label", "icon", "effect", "requires"]),
+  "message.actions": new Set(["id", "label", "icon", "effect", "requires", "inline"]),
   "composer.strip": new Set(["id", "icon", "text", "panel"]),
   panels: new Set(["id", "title", "icon", "placement", "presentation", "view", "micro"]),
   "composer.tools": new Set(["id", "label", "icon", "effect", "panel", "requires"]),
@@ -209,6 +209,8 @@ export function parseManifest(pkgJson, pkgDir) {
           else item.viewFile = file;
         }
       }
+      // message.actions 可以要求画到气泡下面;其余落点没有这个位置。
+      if (surface === "message.actions" && raw.inline === true) item.inline = true;
       out.ids.set(raw.id, surface);
       out.rawIndex.set(raw.id, i);
       out.items[surface].push(item);
