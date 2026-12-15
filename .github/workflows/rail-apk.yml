@@ -42,6 +42,15 @@ jobs:
       - name: Build the arm64 runtime
         run: bash runtime/build-runtime.sh arm64-v8a
 
+      - name: Install NDK
+        run: |
+          set -euo pipefail
+          version=28.2.13676358
+          if [ ! -d "$ANDROID_HOME/ndk/$version" ]; then
+            yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "ndk;$version" > /dev/null
+          fi
+          echo "ANDROID_NDK_HOME=$ANDROID_HOME/ndk/$version" >> "$GITHUB_ENV"
+
       - name: Signing key
         run: |
           set -euo pipefail
